@@ -57,6 +57,13 @@ echo "[INIT] Starting dante-server in background..."
     /usr/sbin/sockd -f /etc/sockd.conf
 ) &
 
+SERVERS=/gluetun/servers.json
+if [ ! -s "$SERVERS" ]; then
+    echo "[INIT] Seeding the ${VPN_SERVICE_PROVIDER} server list..."
+    /gluetun-entrypoint update -enduser -providers "$VPN_SERVICE_PROVIDER" \
+        || echo "[INIT] Seeding failed; falling back to the image's built-in list."
+fi
+
 echo "[INIT] Starting Gluetun..."
 # Execute the original Gluetun entrypoint
 exec /gluetun-entrypoint "$@"
