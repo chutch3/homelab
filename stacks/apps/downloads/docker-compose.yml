@@ -261,7 +261,7 @@ services:
                 - "fiber.schedule=0 3 * * *"
 
     kenku:
-        image: ghcr.io/chutch3/kenku:0.38.2@sha256:2f0c5592707f0dd0567db376ea1c466dec7d68c4b48307092f9fef45f6e55f77
+        image: ghcr.io/chutch3/kenku:0.39.3@sha256:9eefe4537642d18553eb586df9bb29fce38029bdc22ddd8cf01f17431d806f8f
         container_name: kenku
         # settings.json + imageCache live under /usr/share/kenku-api and are written by the
         # app at runtime, so this is a plain writable volume (kenku_config). Configure
