@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v3.36.1 (2026-12-01)
+
+### Bug Fixes
+
+- Run gluetun on a release tag with a persisted, self-seeding server list
+  ([`20f431e`](https://github.com/chutch3/homelab/commit/20f431e956712af656168608ccd8ca43a2a4ae99))
+
+### Chores
+
+- Bump kenku to 0.38.2 and rename its challenge solver env
+  ([`f1c5383`](https://github.com/chutch3/homelab/commit/f1c5383c9a7760889c3c2b122cf82364accf6775))
+
+
 ## v3.36.0 (2026-11-09)
 
 ### Bug Fixes
