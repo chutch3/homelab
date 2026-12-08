@@ -1,0 +1,39 @@
+tls:
+  certificates:
+    - certFile: /tmp/test.crt
+      keyFile: /tmp/test.key
+http:
+  routers:
+    auth:
+      rule: Host(`auth.example.test`)
+      priority: 50
+      service: auth
+      tls: {}
+    apps:
+      rule: HostRegexp(`^[a-z0-9-]+\.example\.test$`)
+      priority: 1
+      service: backend
+      middlewares: [authentik]
+      tls: {}
+  middlewares:
+    authentik:
+      forwardAuth:
+        address: http://outpost:9000/outpost.goauthentik.io/auth/traefik
+        trustForwardHeader: true
+        authResponseHeaders:
+          - X-authentik-username
+          - X-authentik-groups
+          - X-authentik-uid
+  services:
+    auth:
+      loadBalancer:
+        servers:
+          - url: http://server:9000
+    outpost:
+      loadBalancer:
+        servers:
+          - url: http://outpost:9000
+    backend:
+      loadBalancer:
+        servers:
+          - url: http://backend:8080

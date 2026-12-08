@@ -68,6 +68,7 @@ services:
             AUTHENTIK_POSTGRESQL__NAME: authentik
             AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRES_PASSWORD}
             AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+            BASE_DOMAIN: ${BASE_DOMAIN}
             # AUTHENTIK_ERROR_REPORTING__ENABLED: "true"
         volumes:
             - media:/media
@@ -107,6 +108,7 @@ services:
             AUTHENTIK_POSTGRESQL__NAME: authentik
             AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRES_PASSWORD}
             AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+            BASE_DOMAIN: ${BASE_DOMAIN}
         # `user: root` and the docker socket are optional.
         # Required for:
         # - Docker socket-based outpost controller
@@ -117,6 +119,11 @@ services:
             - media:/media
             - certs:/certs
             - custom-templates:/templates
+            # Authentik may apply newly copied YAML immediately.
+            - type: bind
+              source: /mnt/iscsi/app-data/authentik/blueprints
+              target: /blueprints/homelab
+              read_only: true
         networks:
             - authentik-internal
         depends_on:
@@ -164,11 +171,14 @@ services:
                 - "traefik.http.routers.authentik-outpost-callback.tls.certresolver=dns"
                 - "traefik.http.routers.authentik-outpost-callback.priority=200"
                 - "traefik.http.routers.authentik-outpost-callback.service=authentik-outpost"
-                # Outpost router for other subdomains
-                - "traefik.http.routers.authentik-outpost.rule=HostRegexp(`{subdomain:[a-z0-9-]+}.${BASE_DOMAIN}`) && PathPrefix(`/outpost.goauthentik.io/`)"
+                # Forward-auth middleware here would loop login callbacks back through authentication.
+                - >-
+                  traefik.http.routers.authentik-outpost.rule=HostRegexp(`^[a-z0-9-]+\.\Q${BASE_DOMAIN}\E$$`)
+                  && PathPrefix(`/outpost.goauthentik.io/`)
                 - "traefik.http.routers.authentik-outpost.entrypoints=websecure"
                 - "traefik.http.routers.authentik-outpost.tls.certresolver=dns"
-                - "traefik.http.routers.authentik-outpost.priority=100"
+                - "traefik.http.routers.authentik-outpost.priority=200"
+                - "traefik.http.routers.authentik-outpost.service=authentik-outpost"
                 - "traefik.http.services.authentik-outpost.loadbalancer.server.port=9000"
             restart_policy:
                 condition: any
