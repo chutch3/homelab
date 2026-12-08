@@ -32,9 +32,7 @@ OUTPOST_IMAGE = "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069
 
 @pytest.fixture(scope="session")
 def docker_endpoint():
-    endpoint = os.environ.get("AUTHENTIK_TEST_DOCKER_HOST")
-    if not endpoint:
-        pytest.fail("Set AUTHENTIK_TEST_DOCKER_HOST explicitly; Docker context defaults are not used", pytrace=False)
+    endpoint = os.environ.get("AUTHENTIK_TEST_DOCKER_HOST") or "unix:///var/run/docker.sock"
     # Testcontainers' resource reaper also reads DOCKER_HOST during construction.
     with pytest.MonkeyPatch.context() as environment:
         environment.setenv("DOCKER_HOST", endpoint)

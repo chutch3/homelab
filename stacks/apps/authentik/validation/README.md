@@ -64,20 +64,23 @@ roughly 6 GiB of container memory limits, and access to the public image registr
 For an SSH endpoint, the account must already have working SSH and Docker access.
 Docker-in-Docker is not required: a Swarm node can run these standalone containers.
 
-Run explicitly, selecting the approved engine rather than inheriting a Docker
-CLI context. Set the endpoint locally to a Docker engine you have approved for
-temporary containers, for example `ssh://user@docker-host.example.test`:
+The fixture defaults to the local Docker socket, including on GitHub's disposable
+runner:
 
 ```sh
-: "${AUTHENTIK_TEST_DOCKER_HOST:?Set an approved Docker endpoint locally}"
 uv run ci test authentik --tier e2e
 ```
 
-For a local engine, use `unix:///var/run/docker.sock` instead. Omitting the
-endpoint is an error, not a skipped/passing test. The suite temporarily sets
-`DOCKER_HOST` inside its pytest process; it does not change Docker CLI contexts.
-The existing GitHub E2E job explicitly selects `unix:///var/run/docker.sock` on its
-disposable runner. It does not use a homelab endpoint or deployment credentials.
+To use an approved remote engine, override the endpoint locally:
+
+```sh
+AUTHENTIK_TEST_DOCKER_HOST=ssh://user@docker-host.example.test uv run ci test authentik --tier e2e
+```
+
+The suite temporarily sets `DOCKER_HOST` inside its pytest process and ignores
+inherited Docker contexts. It restores the original environment after the tests.
+The shared GitHub E2E job needs no Authentik-specific environment setting and uses
+no homelab endpoint or deployment credentials.
 
 The fixture creates uniquely named standalone containers on an internal bridge
 network with no published application ports. It never joins production networks,
@@ -178,9 +181,9 @@ On failure, the fixture closes its resources. Ryuk also covers interrupted runs.
 To inspect this harness's resources on the explicitly chosen engine:
 
 ```sh
-docker --host "$AUTHENTIK_TEST_DOCKER_HOST" ps -a \
+docker --host "${AUTHENTIK_TEST_DOCKER_HOST:-unix:///var/run/docker.sock}" ps -a \
   --filter label=io.homelab.authentik-test
-docker --host "$AUTHENTIK_TEST_DOCKER_HOST" network ls \
+docker --host "${AUTHENTIK_TEST_DOCKER_HOST:-unix:///var/run/docker.sock}" network ls \
   --filter label=io.homelab.authentik-test
 ```
 

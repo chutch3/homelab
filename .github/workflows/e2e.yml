@@ -58,8 +58,6 @@ jobs:
             # containers (e.g. fiber builds an image, dumps a seeded Postgres,
             # restores into a scratch Postgres, asserts the row count).
             - name: Run e2e tier
-              env:
-                  AUTHENTIK_TEST_DOCKER_HOST: unix:///var/run/docker.sock
               run: uv run ci test --tier e2e
 
     idempotence:
