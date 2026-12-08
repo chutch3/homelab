@@ -1,7 +1,4 @@
-# Native Authentik blueprint; no outpost assignments or credentials.
-# Kept in one file so groups, applications and bindings apply in one transaction.
-# BASE_DOMAIN is passed from the deployment environment to Authentik; this file
-# is copied verbatim. Authentik resolves !Env/!Format when loading the blueprint.
+# Keep these entries in one file so Authentik applies them in one transaction.
 version: 1
 metadata:
   name: Homelab - Forward auth applications
@@ -9,8 +6,7 @@ metadata:
     blueprints.goauthentik.io/instantiate: "true"
 
 entries:
-  # Create empty groups once. Membership is provisioned separately and preserved
-  # on subsequent applications of this blueprint.
+  # Create groups only once; reapplication must preserve their membership.
   - model: authentik_core.group
     id: homelab-users
     state: created
@@ -27,7 +23,6 @@ entries:
     attrs:
       is_superuser: false
 
-  # ArchiveBox
   - model: authentik_providers_proxy.proxyprovider
     id: archivebox-provider
     identifiers:
@@ -71,7 +66,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Claude Code UI
   - model: authentik_providers_proxy.proxyprovider
     id: claudecodeui-provider
     identifiers:
@@ -115,7 +109,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Code Server
   - model: authentik_providers_proxy.proxyprovider
     id: code-server-provider
     identifiers:
@@ -159,7 +152,6 @@ entries:
       negate: true
       failure_result: false
 
-  # DiskTracker
   - model: authentik_providers_proxy.proxyprovider
     id: disktracker-provider
     identifiers:
@@ -203,7 +195,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Deluge
   - model: authentik_providers_proxy.proxyprovider
     id: deluge-provider
     identifiers:
@@ -247,7 +238,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Kenku
   - model: authentik_providers_proxy.proxyprovider
     id: kenku-provider
     identifiers:
@@ -291,7 +281,6 @@ entries:
       negate: true
       failure_result: false
 
-  # NZBGet
   - model: authentik_providers_proxy.proxyprovider
     id: nzbget-provider
     identifiers:
@@ -335,7 +324,6 @@ entries:
       negate: true
       failure_result: false
 
-  # qBittorrent
   - model: authentik_providers_proxy.proxyprovider
     id: qbittorrent-provider
     identifiers:
@@ -379,7 +367,6 @@ entries:
       negate: true
       failure_result: false
 
-  # SABnzbd
   - model: authentik_providers_proxy.proxyprovider
     id: sabnzbd-provider
     identifiers:
@@ -423,7 +410,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Fiber
   - model: authentik_providers_proxy.proxyprovider
     id: fiber-provider
     identifiers:
@@ -467,7 +453,6 @@ entries:
       negate: true
       failure_result: false
 
-  # FreeCAD
   - model: authentik_providers_proxy.proxyprovider
     id: freecad-provider
     identifiers:
@@ -511,7 +496,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Gamarr
   - model: authentik_providers_proxy.proxyprovider
     id: gamarr-provider
     identifiers:
@@ -555,7 +539,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Homepage
   - model: authentik_providers_proxy.proxyprovider
     id: homepage-provider
     identifiers:
@@ -599,7 +582,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Kopia
   - model: authentik_providers_proxy.proxyprovider
     id: kopia-provider
     identifiers:
@@ -643,7 +625,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Mermaid
   - model: authentik_providers_proxy.proxyprovider
     id: mermaid-provider
     identifiers:
@@ -687,7 +668,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Node-RED
   - model: authentik_providers_proxy.proxyprovider
     id: node-red-provider
     identifiers:
@@ -731,7 +711,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Piskel
   - model: authentik_providers_proxy.proxyprovider
     id: piskel-provider
     identifiers:
@@ -775,7 +754,7 @@ entries:
       negate: true
       failure_result: false
 
-  # Build Monitor — adopt an existing provider by name; preserve its generated credentials.
+  # Match the existing provider by name to preserve its generated credentials.
   - model: authentik_providers_proxy.proxyprovider
     id: build-monitor-provider
     identifiers:
@@ -819,7 +798,6 @@ entries:
       negate: false
       failure_result: false
 
-  # SearXNG
   - model: authentik_providers_proxy.proxyprovider
     id: searxng-provider
     identifiers:
@@ -863,7 +841,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Tor Browser
   - model: authentik_providers_proxy.proxyprovider
     id: tor-browser-provider
     identifiers:
@@ -907,7 +884,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Tor IP Check
   - model: authentik_providers_proxy.proxyprovider
     id: tor-ip-check-provider
     identifiers:
@@ -951,7 +927,6 @@ entries:
       negate: true
       failure_result: false
 
-  # Warden
   - model: authentik_providers_proxy.proxyprovider
     id: warden-provider
     identifiers:
@@ -995,11 +970,9 @@ entries:
       negate: true
       failure_result: false
 
-  # Guard existing OAuth/LDAP applications and the legacy forward-auth gate.
-  # Keep all existing bindings, including the original device exclusion.
-  # All checks must pass; adding a deny to an ANY policy would not suffice.
-  # !Find requires existing applications and prevents placeholder creation.
-  # forward-auth: retain provider settings and existing application metadata.
+  # !Find must fail for missing apps instead of creating placeholders.
+  # Require ALL checks so an existing allow cannot bypass the new group denial.
+  # Order 100 leaves existing user exclusions at order 0 untouched.
   - model: authentik_core.application
     id: restrict-forward-auth
     identifiers:
@@ -1019,7 +992,6 @@ entries:
       negate: true
       failure_result: false
 
-  # grafana: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-grafana
     identifiers:
@@ -1039,7 +1011,6 @@ entries:
       negate: true
       failure_result: false
 
-  # ldap: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-ldap
     identifiers:
@@ -1059,7 +1030,6 @@ entries:
       negate: true
       failure_result: false
 
-  # immich: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-immich
     identifiers:
@@ -1079,7 +1049,6 @@ entries:
       negate: true
       failure_result: false
 
-  # mealie: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-mealie
     identifiers:
@@ -1099,7 +1068,6 @@ entries:
       negate: true
       failure_result: false
 
-  # vaultwarden: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-vaultwarden
     identifiers:
@@ -1119,7 +1087,6 @@ entries:
       negate: true
       failure_result: false
 
-  # forgejo: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-forgejo
     identifiers:
@@ -1139,7 +1106,6 @@ entries:
       negate: true
       failure_result: false
 
-  # kolibri: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-kolibri
     identifiers:
@@ -1159,7 +1125,6 @@ entries:
       negate: true
       failure_result: false
 
-  # komga: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-komga
     identifiers:
@@ -1179,7 +1144,6 @@ entries:
       negate: true
       failure_result: false
 
-  # freshrss: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-freshrss
     identifiers:
@@ -1199,7 +1163,6 @@ entries:
       negate: true
       failure_result: false
 
-  # librechat: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-librechat
     identifiers:
@@ -1219,7 +1182,6 @@ entries:
       negate: true
       failure_result: false
 
-  # openwebui: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-openwebui
     identifiers:
@@ -1239,7 +1201,6 @@ entries:
       negate: true
       failure_result: false
 
-  # paperless: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-paperless
     identifiers:
@@ -1259,7 +1220,6 @@ entries:
       negate: true
       failure_result: false
 
-  # nextcloud: retain provider settings and existing application metadata.
   - model: authentik_core.application
     id: restrict-nextcloud
     identifiers:

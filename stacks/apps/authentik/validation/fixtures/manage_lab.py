@@ -33,7 +33,6 @@ def provider_identity(provider):
 
 
 def native_settings_digest():
-    """Include parent/child provider fields and mappings, plus application metadata."""
     provider_ids = Application.objects.filter(slug__in=NATIVE_SLUGS).values_list("provider_id", flat=True)
     pieces = [json.dumps(list(model.objects.filter(pk__in=provider_ids).order_by("pk").values()),
                          default=str, sort_keys=True)
@@ -148,8 +147,7 @@ def verify():
         if instance and instance.status == "successful" and not pending:
             break
         if instance and instance.status == "error" and not pending:
-            # Reproduce validation transactionally to obtain the exact model
-            # error, even before the asynchronous task has flushed its logs.
+            # Re-run validation because asynchronous task logs may not be flushed yet.
             Importer.from_string(Path("/tmp/native-blueprint.yaml").read_text()).validate(
                 raise_validation_errors=True)
             time.sleep(2)
@@ -170,7 +168,6 @@ def verify():
     human_group = Group.objects.get(name="homelab-users")
     display_group = Group.objects.get(name="dashboard-clients")
     assert not human_group.users.exists() and not display_group.users.exists()
-    # Empty new groups must not lift the original exclusion or block existing people.
     empty_group_checks = verify_existing_access(users, enrolled=False)
     assert native_settings_digest() == state["native_settings_digest"]
     users["human"].groups.add(human_group)
@@ -203,7 +200,6 @@ def verify():
     native_checks = verify_existing_access(users, enrolled=True)
     assert PolicyBinding.objects.filter(target__in=Application.objects.filter(
         slug__in=("forward-auth", *NATIVE_SLUGS)), order=100).count() == 14, "Reapplication duplicated guards"
-    # !Find must fail if a native application is missing, instead of inventing a placeholder.
     application_count = Application.objects.count()
     invalid_text = Path("/tmp/native-blueprint.yaml").read_text().replace(
         "[slug, grafana]", "[slug, missing-native-app]")
@@ -224,7 +220,7 @@ def verify():
 
 
 def cutover():
-    # This is the disposable outpost only. Replace, never mix, provider modes.
+    # Mixing provider modes can contaminate the outpost's session-cookie settings.
     state = json.loads(STATE.read_text())
     outpost = Outpost.objects.get(pk=state["outpost_id"])
     outpost.providers.set(ProxyProvider.objects.filter(mode="forward_single"))

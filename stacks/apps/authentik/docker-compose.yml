@@ -68,7 +68,6 @@ services:
             AUTHENTIK_POSTGRESQL__NAME: authentik
             AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRES_PASSWORD}
             AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
-            # Native blueprint !Env resolution during validation/import.
             BASE_DOMAIN: ${BASE_DOMAIN}
             # AUTHENTIK_ERROR_REPORTING__ENABLED: "true"
         volumes:
@@ -109,7 +108,6 @@ services:
             AUTHENTIK_POSTGRESQL__NAME: authentik
             AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRES_PASSWORD}
             AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
-            # Pass only the value needed by blueprints, not the whole .env file.
             BASE_DOMAIN: ${BASE_DOMAIN}
         # `user: root` and the docker socket are optional.
         # Required for:
@@ -121,8 +119,7 @@ services:
             - media:/media
             - certs:/certs
             - custom-templates:/templates
-            # Create this directory on mounted shared storage before deploying.
-            # Copying YAML here can immediately apply Authentik configuration.
+            # Authentik may apply newly copied YAML immediately.
             - type: bind
               source: /mnt/iscsi/app-data/authentik/blueprints
               target: /blueprints/homelab
@@ -174,8 +171,7 @@ services:
                 - "traefik.http.routers.authentik-outpost-callback.tls.certresolver=dns"
                 - "traefik.http.routers.authentik-outpost-callback.priority=200"
                 - "traefik.http.routers.authentik-outpost-callback.service=authentik-outpost"
-                # Explicit hosts use Traefik v3 syntax and match the forward-auth blueprint.
-                # Callback requests must reach the outpost without forward-auth middleware.
+                # Forward-auth middleware here would loop login callbacks back through authentication.
                 - >-
                   traefik.http.routers.authentik-outpost.rule=(Host(`archivebox.${BASE_DOMAIN}`) ||
                   Host(`ai.${BASE_DOMAIN}`) || Host(`code.${BASE_DOMAIN}`) ||

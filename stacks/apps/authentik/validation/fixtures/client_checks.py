@@ -89,10 +89,7 @@ def http_checks():
     assert b"dashboard-rehearsal-backend" in response.read()
     repeated = fetch(client, BUILD + "/dashboard-data", headers={"Authorization": f"Bearer {access_token}"})
     assert repeated.status == 200, "Repeated bearer authentication failed"
-    # Header authentication does not establish a browser session. The client
-    # must authenticate each request; browser cookie behavior is tested below.
     assert fetch(client, BUILD).status == 302, "A request without credentials was unexpectedly allowed"
-    # Present the same valid app-password to another provider: it must be denied.
     import base64
     basic = base64.b64encode(f"{credential['username']}:{credential['password']}".encode()).decode()
     allowed_basic = fetch(opener(), BUILD, headers={"Authorization": f"Basic {basic}"})
@@ -136,7 +133,6 @@ def browser_checks():
             raise AssertionError(f"Human callback failed at {location.hostname}{location.path}; "
                                  f"callback errors={callback_errors}") from error
         assert "dashboard-rehearsal-backend" in page.content()
-        # SSO to the other app must complete without another password prompt.
         page.goto(OTHER)
         page.wait_for_url(OTHER + "/", timeout=60000)
         assert "dashboard-rehearsal-backend" in page.content()

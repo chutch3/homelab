@@ -65,7 +65,7 @@ class AuthentikLab:
         endpoint = os.environ.get("AUTHENTIK_TEST_DOCKER_HOST")
         if not endpoint:
             raise RuntimeError("Set AUTHENTIK_TEST_DOCKER_HOST explicitly; Docker context defaults are not used")
-        # Set before constructing Testcontainers clients, including its resource reaper.
+        # Testcontainers' resource reaper also reads DOCKER_HOST during construction.
         os.environ["DOCKER_HOST"] = endpoint
         os.environ.pop("DOCKER_CONTEXT", None)
         self.stack = ExitStack()
@@ -176,13 +176,10 @@ class AuthentikLab:
                 "AUTHENTIK_HOST": "http://server:9000", "AUTHENTIK_HOST_BROWSER": "https://auth.example.test",
                 "AUTHENTIK_INSECURE": "true", "AUTHENTIK_TOKEN": config["outpost_token"],
             }, memory="384m", shm_size="256m")
-            # Reserved test DNS names resolve ONLY to this test proxy on
-            # the internal Docker network. Nothing is published to the host.
             hosts = ["auth.example.test"] + [resolve_url(entry["attrs"]["external_host"], "example.test").removeprefix("https://")
                 for entry in load_blueprint(BLUEPRINT.read_text())["entries"]
                 if entry["model"] == "authentik_providers_proxy.proxyprovider"]
             config["callback_hosts"] = hosts
-            # Exercise the actual Compose callback rules, not a permissive test-only rule.
             compose = yaml.safe_load((HERE.parent / "docker-compose.yml").read_text())
             labels = dict(label.split("=", 1) for label in compose["services"]["proxy"]["deploy"]["labels"])
             callbacks = {}
@@ -219,13 +216,12 @@ class AuthentikLab:
             }
             put_files(self.traefik, {"/tmp/dynamic.yaml": yaml.safe_dump(routing),
                                      "/tmp/rehearsal.crt": cert, "/tmp/rehearsal.key": key})
-            # File provider may start before the files are transferred; restart our container only.
+            # Restart because Traefik may have started before its file provider config existed.
             self.traefik.get_wrapped_container().restart(timeout=5)
             put_files(self.browser, {"/tmp/client-config.json": json.dumps(config), "/tmp/rehearsal.crt": cert,
                                     "/tmp/client_checks.py": (HERE / "fixtures/client_checks.py").read_bytes()})
             self.client("baseline")
             self.client("callbacks")
-            # File discovery happens in the worker. It gets the real, unmodified YAML.
             self.execute(self.worker, ["mkdir", "-p", "/blueprints/homelab"], user="0")
             self.execute(self.worker, ["chown", "1000:1000", "/blueprints/homelab"], user="0")
             self.execute(self.worker, ["mkdir", "-p", "/tmp/blueprints"])
@@ -243,7 +239,6 @@ class AuthentikLab:
             raise
 
     def close(self):
-        # Persist only summaries/status, not raw logs that can contain OAuth codes/cookies.
         artifacts = HERE / ".artifacts"
         artifacts.mkdir(exist_ok=True)
         status = {}

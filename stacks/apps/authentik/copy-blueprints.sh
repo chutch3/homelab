@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run on a host with both this checkout and the destination filesystem available.
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -51,8 +50,6 @@ shopt -s nullglob
 sources=("$source_directory/"*.yaml "$source_directory/"*.yml)
 ((${#sources[@]})) || fail "No blueprint YAML files found in $source_directory"
 
-# Check all paths before writing any file. Authentik, not this script, validates
-# the blueprint models; use the validation suite and isolated Authentik first.
 for source in "${sources[@]}"; do
     [[ -f "$source" && -s "$source" && ! -L "$source" ]] || fail "Source must be a nonempty regular file: $source"
     target="$destination/${source##*/}"
@@ -70,7 +67,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if "$apply"; then
-    # Serialize cooperating copy processes. This dotfile is not a blueprint.
     lock_file="$destination/.copy-blueprints.lock"
     [[ ! -L "$lock_file" ]] || fail "Refusing symlink lock file: $lock_file"
     exec 9>>"$lock_file"
@@ -87,16 +83,14 @@ for source in "${sources[@]}"; do
         printf 'Would copy: %s -> %s\n' "$source" "$target"
         continue
     fi
-    # The temporary file has no YAML suffix. Rename within the destination
-    # filesystem ensures the watcher sees a complete file, not a partial copy.
+    # Keep the temporary file outside YAML discovery until the atomic rename.
     temporary_file=$(mktemp "$destination/.blueprint-copy.XXXXXX")
     cp -- "$source" "$temporary_file"
     chmod 0644 "$temporary_file"
     mv -fT -- "$temporary_file" "$target"
     temporary_file=
-    # Authentik 2026.5 watches create/modify events, but not paired rename
-    # events. Notify discovery AFTER publication; the hidden marker is never
-    # interpreted as a blueprint and is removed immediately.
+    # Authentik 2026.5 ignores paired rename events; create a non-YAML marker
+    # after publication to trigger discovery of the completed blueprint.
     temporary_file=$(mktemp "$destination/.blueprint-refresh.XXXXXX")
     rm -f -- "$temporary_file"
     temporary_file=

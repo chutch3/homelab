@@ -36,7 +36,6 @@ def load_blueprint(text):
 
 
 def resolve_url(value, base_domain):
-    """Require an environment-derived URL, rather than accepting a real hostname."""
     if not isinstance(value, Reference) or value.tag != "Format":
         raise ValueError("Blueprint URLs must use !Format with !Env BASE_DOMAIN")
     if not isinstance(value.value, list) or len(value.value) != 2:

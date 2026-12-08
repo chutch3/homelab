@@ -60,7 +60,7 @@ def test_references_resolve_in_order_and_models_are_scoped(blueprint):
     }
     seen = set()
     for entry in blueprint["entries"]:
-        assert entry["model"] in allowed  # No outposts, users, OAuth providers, or tokens.
+        assert entry["model"] in allowed
         assert entry.get("state", "present") in {"present", "created"}
         assert not entry.get("conditions")
         for ref in references(entry):
@@ -130,7 +130,6 @@ def test_provider_hosts_cover_tracked_forward_auth_routes(blueprint):
     ],
 )
 def test_access_matrix(blueprint, groups, human_allowed, client_allowed):
-    """Evaluate declared group membership rules, including accidental dual membership."""
     bindings = entries_of(blueprint, "authentik_policies.policybinding")
     applications = forward_apps(blueprint)
     providers = {
@@ -178,7 +177,7 @@ def test_existing_app_guards_preserve_provider_settings_and_old_bindings(bluepri
     assert len(apps) == len(DASHBOARD_CLIENT_DENY_APPS)
     for app in apps:
         assert set(app["identifiers"]) == {"pk"}
-        assert app["identifiers"]["pk"].tag == "Find"  # Missing app must fail, not create one.
+        assert app["identifiers"]["pk"].tag == "Find"
         assert app["attrs"] == {"policy_engine_mode": "all"}
         bindings = [b for b in entries_of(blueprint, "authentik_policies.policybinding")
                     if b["identifiers"]["target"] == Reference("KeyOf", app["id"])]
@@ -217,7 +216,7 @@ def test_domain_is_required_and_explicitly_forwarded_to_authentik():
     for name in ("server", "worker"):
         service = compose["services"][name]
         assert service["environment"]["BASE_DOMAIN"] == "${BASE_DOMAIN}"
-        assert "env_file" not in service  # Do not expose the entire private .env.
+        assert "env_file" not in service
 
 
 def test_blueprint_contains_no_embedded_credentials(blueprint):

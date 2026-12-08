@@ -59,7 +59,6 @@ jobs:
             # restores into a scratch Postgres, asserts the row count).
             - name: Run e2e tier
               env:
-                  # Authentik requires an explicit engine; use this disposable runner only.
                   AUTHENTIK_TEST_DOCKER_HOST: unix:///var/run/docker.sock
               run: uv run ci test --tier e2e
 
