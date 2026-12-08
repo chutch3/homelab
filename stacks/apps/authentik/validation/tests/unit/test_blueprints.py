@@ -1,12 +1,24 @@
 """Repository safeguards; Authentik validates registration and access behavior."""
 
+from collections import defaultdict
 from pathlib import Path
+
+import pytest
 
 from blueprint_yaml import Reference, load_blueprint, resolve_url
 
 
 APP_ROOT = Path(__file__).resolve().parents[3]
 BLUEPRINT = load_blueprint((APP_ROOT / "blueprints/forward-auth-applications.yaml").read_text())
+GROUPS = [entry for entry in BLUEPRINT["entries"] if entry["model"] == "authentik_core.group"]
+
+
+@pytest.fixture(scope="module")
+def blueprint_references():
+    grouped = defaultdict(list)
+    for reference in references(BLUEPRINT):
+        grouped[reference.tag].append(reference)
+    return grouped
 
 
 def test_blueprint_only_manages_approved_model_types():
@@ -29,23 +41,20 @@ def test_entries_are_unconditional():
         assert not entry.get("conditions"), entry["identifiers"]
 
 
-def test_environment_references_only_read_base_domain():
-    for reference in references(BLUEPRINT):
-        if reference.tag == "Env":
-            assert reference.value == "BASE_DOMAIN"
+def test_environment_references_only_read_base_domain(blueprint_references):
+    for reference in blueprint_references["Env"]:
+        assert reference.value == "BASE_DOMAIN"
 
 
-def test_formatted_urls_use_the_domain_placeholder():
-    for reference in references(BLUEPRINT):
-        if reference.tag == "Format":
-            resolve_url(reference, "example.test")
+def test_formatted_urls_use_the_domain_placeholder(blueprint_references):
+    for reference in blueprint_references["Format"]:
+        resolve_url(reference, "example.test")
 
 
 def test_groups_are_create_only_without_admin_privileges():
-    for entry in BLUEPRINT["entries"]:
-        if entry["model"] == "authentik_core.group":
-            assert entry["state"] == "created"
-            assert entry["attrs"] == {"is_superuser": False}
+    for group in GROUPS:
+        assert group["state"] == "created"
+        assert group["attrs"] == {"is_superuser": False}
 
 
 def test_blueprint_does_not_manage_secret_fields_or_group_members():
