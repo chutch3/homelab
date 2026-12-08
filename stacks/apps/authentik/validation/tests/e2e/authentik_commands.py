@@ -32,16 +32,17 @@ def provider_identity(provider):
     return [provider.pk, provider.client_id, provider.client_secret, provider.cookie_secret]
 
 
-def native_settings_digest():
-    provider_ids = Application.objects.filter(slug__in=NATIVE_SLUGS).values_list("provider_id", flat=True)
+def existing_settings_digest():
+    slugs = ("forward-auth", *NATIVE_SLUGS)
+    provider_ids = Application.objects.filter(slug__in=slugs).values_list("provider_id", flat=True)
     pieces = [json.dumps(list(model.objects.filter(pk__in=provider_ids).order_by("pk").values()),
                          default=str, sort_keys=True)
-              for model in (Provider, OAuth2Provider, LDAPProvider)]
+              for model in (Provider, ProxyProvider, OAuth2Provider, LDAPProvider)]
     mappings = {p.pk: sorted(str(pk) for pk in p.property_mappings.values_list("pk", flat=True))
                 for p in Provider.objects.filter(pk__in=provider_ids)}
     pieces.append(json.dumps(mappings, sort_keys=True))
     apps = [{k: v for k, v in app.items() if k != "policy_engine_mode"}
-            for app in Application.objects.filter(slug__in=NATIVE_SLUGS).order_by("slug").values()]
+            for app in Application.objects.filter(slug__in=slugs).order_by("slug").values()]
     pieces.append(json.dumps(apps, default=str, sort_keys=True))
     return hashlib.sha256("\n".join(pieces).encode()).hexdigest()
 
@@ -129,7 +130,7 @@ def seed():
         old_bindings.append(str(binding.pk))
     state = {"build_identity": provider_identity(providers[1]),
              "domain_id": providers[0].pk, "outpost_id": str(outpost.pk),
-             "native_settings_digest": native_settings_digest(), "legacy_bindings": old_bindings,
+             "existing_settings_digest": existing_settings_digest(), "legacy_bindings": old_bindings,
              "legacy_user_id": legacy.pk}
     STATE.write_text(json.dumps(state))
     STATE.chmod(0o600)
@@ -169,30 +170,38 @@ def verify_blueprint_and_reapplication():
     display_group = Group.objects.get(name="dashboard-clients")
     assert not human_group.users.exists() and not display_group.users.exists()
     empty_group_checks = verify_existing_access(users, enrolled=False)
-    assert native_settings_digest() == state["native_settings_digest"]
+    assert existing_settings_digest() == state["existing_settings_digest"], "Existing application/provider settings changed"
     users["human"].groups.add(human_group)
     users["display"].groups.add(display_group)
     users["both"].groups.add(human_group, display_group)
     users["legacy"].groups.add(display_group)
-    providers = list(ProxyProvider.objects.filter(mode="forward_single").order_by("pk"))
+    providers = list(ProxyProvider.objects.exclude(pk=state["domain_id"]).order_by("pk"))
     assert len(providers) == 22
-    assert os.environ["BASE_DOMAIN"] == "example.test"
-    assert all(p.external_host.startswith("https://") and p.external_host.endswith(".example.test")
-               for p in providers), "Native environment resolution produced unexpected provider URLs"
-    provider_urls = {p.pk: p.external_host for p in providers}
-    assert all(app.meta_launch_url == provider_urls[app.provider_id]
-               for app in Application.objects.filter(provider__in=providers)), "Launch URLs differ from provider URLs"
     identities = [provider_identity(p) for p in providers]
     memberships = {name: set(user.groups.values_list("pk", flat=True)) for name, user in users.items()}
     importer = Importer.from_string(Path("/tmp/native-blueprint.yaml").read_text())
     valid, _ = importer.validate()
     assert valid, "Native importer rejected reapplication"
     assert importer.apply(), "Native reapplication failed"
-    assert [provider_identity(p) for p in ProxyProvider.objects.filter(mode="forward_single").order_by("pk")] == identities
+    providers = list(ProxyProvider.objects.exclude(pk=state["domain_id"]).order_by("pk"))
+    assert [provider_identity(p) for p in providers] == identities
+    assert os.environ["BASE_DOMAIN"] == "example.test"
+    for provider in providers:
+        assert provider.mode == "forward_single", provider.name
+        assert provider.cookie_domain == "", provider.name
+        assert provider.access_token_validity == "hours=24", provider.name
+        assert provider.skip_path_regex == "", provider.name
+        assert provider.external_host.startswith("https://") and provider.external_host.endswith(".example.test"), provider.name
+    provider_urls = {p.pk: p.external_host for p in providers}
+    assert len(set(provider_urls.values())) == len(providers), "Provider URLs are not unique"
+    applications = list(Application.objects.filter(provider__in=providers))
+    assert sorted(app.provider_id for app in applications) == sorted(provider_urls), "Each provider needs one application"
+    for app in applications:
+        assert app.meta_launch_url == provider_urls[app.provider_id], app.slug
     for name, user in users.items():
         assert set(user.groups.values_list("pk", flat=True)) == memberships[name]
     assert list(outpost.providers.values_list("pk", flat=True)) == [state["domain_id"]]
-    assert native_settings_digest() == state["native_settings_digest"], "Native provider settings changed"
+    assert existing_settings_digest() == state["existing_settings_digest"], "Existing application/provider settings changed"
     old_bindings = PolicyBinding.objects.filter(pk__in=state["legacy_bindings"])
     assert old_bindings.count() == 14
     assert all(b.user_id == state["legacy_user_id"] and b.group_id is None and b.policy_id is None
@@ -206,7 +215,7 @@ def verify_blueprint_and_reapplication():
     valid, _ = Importer.from_string(invalid_text).validate()
     assert not valid and Application.objects.count() == application_count
     checks = 0
-    for app in Application.objects.filter(provider__in=providers):
+    for app in applications:
         for name, user in users.items():
             actual = allowed(app, user)
             expected = name == "human" or (app.slug == "build-monitor" and name in {"display", "both", "legacy"})

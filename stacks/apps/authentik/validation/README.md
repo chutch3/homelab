@@ -13,10 +13,11 @@ From the homelab repo root:
 uv run ci test authentik
 ```
 
-Unit tests check blueprint structure, provider settings, and declared group
-bindings directly. Application and provider checks use parametrized cases so
-failures name the affected object. Blueprint-wide checks use collection assertions
-or short loops. Authentik's actual policy decisions are exercised by the end-to-end
+The unit tier contains seven repository safeguards: approved object types,
+create/update-only operations, unconditional entries, approved environment reads,
+domain placeholders, create-only groups without admin privileges, and exclusion
+of managed credentials or membership lists. Registration, provider settings,
+reapplication, and access behavior are checked through Authentik in the end-to-end
 test.
 
 The shared YAML loader and URL validation live in `tests/blueprint_yaml.py`.
@@ -113,10 +114,13 @@ No host-wide image or volume prune is performed.
 3. Run the real copy script against the test worker's watched directory and wait
    for automatic discovery/application to succeed, including its post-rename
    discovery notification.
-4. Reapply using Authentik's native importer. Verify all 22 providers, preservation
-   of generated credentials and group memberships, native provider settings,
-   original exclusions, and unchanged outpost assignment. A missing native
-   application must fail validation without creating a placeholder.
+4. Reapply using Authentik's native importer. Check single-app mode, host-only
+   cookies, 24-hour token lifetime, and absence of authentication bypasses on all
+   22 providers. Verify unique provider URLs and one matching application per
+   provider. Check preservation of generated credentials, group memberships,
+   native and domain-level provider settings, original exclusions, and outpost
+   assignment. A missing native application must fail validation without creating
+   a placeholder.
 5. Evaluate 250 real Authentik policy decisions: 110 across 22 forward-auth apps
    and five identities, plus 70 across 14 existing apps with empty groups and
    another 70 after enrollment. Identities cover a human, a new dashboard client,
@@ -145,10 +149,13 @@ host-only cookies and are checked through Chromium.
 
 ## Results and troubleshooting
 
-Verified on 2026-12-08: **241 offline test cases passed**. The end-to-end migration
-test last passed against an isolated Docker engine in 214 seconds and
+Verified on 2026-12-08: **33 offline test cases passed** (7 repository safeguards
+and 26 integration checks). Ten unsafe in-memory blueprint mutations were rejected
+by the safeguards without changing repository files. The end-to-end migration
+test passed against an isolated Docker engine in 190 seconds and
 included native `!Env`/`!Format` resolution, 250 policy decisions, all 23 callback
-hosts, native provider preservation, and browser login/SSO. YAML parsing and
+hosts, security settings on all 22 providers, preservation of existing native and
+domain-level settings, and browser login/SSO. YAML parsing and
 Swarm Compose rendering passed. ShellCheck passed for the unchanged copy script.
 The offline suite checks that `BASE_DOMAIN` is declared as
 required in the stack's `pre-flight.yml` and forwarded to both Authentik services.
