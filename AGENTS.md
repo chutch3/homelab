@@ -140,6 +140,27 @@ deploy:
 # Configure in Authentik admin → Providers → OAuth2/OIDC
 ```
 
+**Authentik outpost isolation — user-required rule:** Never put a single-application
+proxy provider (`forward_single`) on the same outpost as the domain-level
+Forward Auth provider (`forward_domain`). While the domain-level provider remains
+attached, a single-app integration needs a separate outpost process/service and
+routing directed to that outpost. A complete migration must replace the provider
+list with single-app providers only, then restart the outpost.
+
+A previous mixed-provider setup violated this rule. Its host-only, one-hour
+cookie settings contaminated the shared outpost's domain-level
+sessions, causing cross-subdomain callbacks to fail with HTTP 400 / mismatched
+session ID. Removing the provider alone did not clear the running process's
+settings. Recovery was to detach the single-app provider from Proxy Outpost and restart
+`authentik_proxy` with `docker service update --force authentik_proxy`.
+The shared parent-domain cookie and `Max-Age=86401` were then verified restored.
+
+For future authentication changes, validate cookie Domain/Path/Secure/SameSite and
+lifetime against the existing baseline, and verify the full app-to-auth callback
+round trip for existing services. Login-page redirects and policy checks alone do
+not establish that SSO works. Preserve the repaired shared outpost; do not reattach
+a single-app provider alongside the domain-level provider or replay the old recipe.
+
 ## Secrets
 
 All in `.env`, synced to Bitwarden via `task secrets:push/pull`. Never committed to git.

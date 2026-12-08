@@ -68,6 +68,8 @@ services:
             AUTHENTIK_POSTGRESQL__NAME: authentik
             AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRES_PASSWORD}
             AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+            # Native blueprint !Env resolution during validation/import.
+            BASE_DOMAIN: ${BASE_DOMAIN}
             # AUTHENTIK_ERROR_REPORTING__ENABLED: "true"
         volumes:
             - media:/media
@@ -107,6 +109,8 @@ services:
             AUTHENTIK_POSTGRESQL__NAME: authentik
             AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRES_PASSWORD}
             AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+            # Pass only the value needed by blueprints, not the whole .env file.
+            BASE_DOMAIN: ${BASE_DOMAIN}
         # `user: root` and the docker socket are optional.
         # Required for:
         # - Docker socket-based outpost controller
@@ -117,6 +121,12 @@ services:
             - media:/media
             - certs:/certs
             - custom-templates:/templates
+            # Create this directory on mounted shared storage before deploying.
+            # Copying YAML here can immediately apply Authentik configuration.
+            - type: bind
+              source: /mnt/iscsi/app-data/authentik/blueprints
+              target: /blueprints/homelab
+              read_only: true
         networks:
             - authentik-internal
         depends_on:
@@ -164,11 +174,25 @@ services:
                 - "traefik.http.routers.authentik-outpost-callback.tls.certresolver=dns"
                 - "traefik.http.routers.authentik-outpost-callback.priority=200"
                 - "traefik.http.routers.authentik-outpost-callback.service=authentik-outpost"
-                # Outpost router for other subdomains
-                - "traefik.http.routers.authentik-outpost.rule=HostRegexp(`{subdomain:[a-z0-9-]+}.${BASE_DOMAIN}`) && PathPrefix(`/outpost.goauthentik.io/`)"
+                # Explicit hosts use Traefik v3 syntax and match the forward-auth blueprint.
+                # Callback requests must reach the outpost without forward-auth middleware.
+                - >-
+                  traefik.http.routers.authentik-outpost.rule=(Host(`archivebox.${BASE_DOMAIN}`) ||
+                  Host(`ai.${BASE_DOMAIN}`) || Host(`code.${BASE_DOMAIN}`) ||
+                  Host(`disktracker.${BASE_DOMAIN}`) || Host(`deluge.${BASE_DOMAIN}`) ||
+                  Host(`kenku.${BASE_DOMAIN}`) || Host(`nzbget.${BASE_DOMAIN}`) ||
+                  Host(`qbittorrent.${BASE_DOMAIN}`) || Host(`sabnzbd.${BASE_DOMAIN}`) ||
+                  Host(`fiber.${BASE_DOMAIN}`) || Host(`freecad.${BASE_DOMAIN}`) ||
+                  Host(`gamarr.${BASE_DOMAIN}`) || Host(`homepage.${BASE_DOMAIN}`) ||
+                  Host(`backup.${BASE_DOMAIN}`) || Host(`mermaid.${BASE_DOMAIN}`) ||
+                  Host(`nodered.${BASE_DOMAIN}`) || Host(`piskel.${BASE_DOMAIN}`) ||
+                  Host(`projectmonitor.${BASE_DOMAIN}`) || Host(`search.${BASE_DOMAIN}`) ||
+                  Host(`tor.${BASE_DOMAIN}`) || Host(`tor-check.${BASE_DOMAIN}`) ||
+                  Host(`warden.${BASE_DOMAIN}`)) && PathPrefix(`/outpost.goauthentik.io/`)
                 - "traefik.http.routers.authentik-outpost.entrypoints=websecure"
                 - "traefik.http.routers.authentik-outpost.tls.certresolver=dns"
-                - "traefik.http.routers.authentik-outpost.priority=100"
+                - "traefik.http.routers.authentik-outpost.priority=200"
+                - "traefik.http.routers.authentik-outpost.service=authentik-outpost"
                 - "traefik.http.services.authentik-outpost.loadbalancer.server.port=9000"
             restart_policy:
                 condition: any

@@ -1,0 +1,1280 @@
+# Native Authentik blueprint; no outpost assignments or credentials.
+# Kept in one file so groups, applications and bindings apply in one transaction.
+# BASE_DOMAIN is passed from the deployment environment to Authentik; this file
+# is copied verbatim. Authentik resolves !Env/!Format when loading the blueprint.
+version: 1
+metadata:
+  name: Homelab - Forward auth applications
+  labels:
+    blueprints.goauthentik.io/instantiate: "true"
+
+entries:
+  # Create empty groups once. Membership is provisioned separately and preserved
+  # on subsequent applications of this blueprint.
+  - model: authentik_core.group
+    id: homelab-users
+    state: created
+    identifiers:
+      name: homelab-users
+    attrs:
+      is_superuser: false
+
+  - model: authentik_core.group
+    id: dashboard-clients
+    state: created
+    identifiers:
+      name: dashboard-clients
+    attrs:
+      is_superuser: false
+
+  # ArchiveBox
+  - model: authentik_providers_proxy.proxyprovider
+    id: archivebox-provider
+    identifiers:
+      name: "Homelab - ArchiveBox"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://archivebox.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: archivebox-app
+    identifiers:
+      slug: archivebox
+    attrs:
+      name: "ArchiveBox"
+      provider: !KeyOf archivebox-provider
+      meta_launch_url: !Format ["https://archivebox.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf archivebox-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf archivebox-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Claude Code UI
+  - model: authentik_providers_proxy.proxyprovider
+    id: claudecodeui-provider
+    identifiers:
+      name: "Homelab - Claude Code UI"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://ai.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: claudecodeui-app
+    identifiers:
+      slug: claudecodeui
+    attrs:
+      name: "Claude Code UI"
+      provider: !KeyOf claudecodeui-provider
+      meta_launch_url: !Format ["https://ai.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf claudecodeui-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf claudecodeui-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Code Server
+  - model: authentik_providers_proxy.proxyprovider
+    id: code-server-provider
+    identifiers:
+      name: "Homelab - Code Server"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://code.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: code-server-app
+    identifiers:
+      slug: code-server
+    attrs:
+      name: "Code Server"
+      provider: !KeyOf code-server-provider
+      meta_launch_url: !Format ["https://code.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf code-server-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf code-server-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # DiskTracker
+  - model: authentik_providers_proxy.proxyprovider
+    id: disktracker-provider
+    identifiers:
+      name: "Homelab - DiskTracker"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://disktracker.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: disktracker-app
+    identifiers:
+      slug: disktracker
+    attrs:
+      name: "DiskTracker"
+      provider: !KeyOf disktracker-provider
+      meta_launch_url: !Format ["https://disktracker.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf disktracker-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf disktracker-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Deluge
+  - model: authentik_providers_proxy.proxyprovider
+    id: deluge-provider
+    identifiers:
+      name: "Homelab - Deluge"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://deluge.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: deluge-app
+    identifiers:
+      slug: deluge
+    attrs:
+      name: "Deluge"
+      provider: !KeyOf deluge-provider
+      meta_launch_url: !Format ["https://deluge.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf deluge-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf deluge-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Kenku
+  - model: authentik_providers_proxy.proxyprovider
+    id: kenku-provider
+    identifiers:
+      name: "Homelab - Kenku"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://kenku.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: kenku-app
+    identifiers:
+      slug: kenku
+    attrs:
+      name: "Kenku"
+      provider: !KeyOf kenku-provider
+      meta_launch_url: !Format ["https://kenku.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf kenku-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf kenku-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # NZBGet
+  - model: authentik_providers_proxy.proxyprovider
+    id: nzbget-provider
+    identifiers:
+      name: "Homelab - NZBGet"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://nzbget.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: nzbget-app
+    identifiers:
+      slug: nzbget
+    attrs:
+      name: "NZBGet"
+      provider: !KeyOf nzbget-provider
+      meta_launch_url: !Format ["https://nzbget.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf nzbget-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf nzbget-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # qBittorrent
+  - model: authentik_providers_proxy.proxyprovider
+    id: qbittorrent-provider
+    identifiers:
+      name: "Homelab - qBittorrent"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://qbittorrent.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: qbittorrent-app
+    identifiers:
+      slug: qbittorrent
+    attrs:
+      name: "qBittorrent"
+      provider: !KeyOf qbittorrent-provider
+      meta_launch_url: !Format ["https://qbittorrent.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf qbittorrent-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf qbittorrent-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # SABnzbd
+  - model: authentik_providers_proxy.proxyprovider
+    id: sabnzbd-provider
+    identifiers:
+      name: "Homelab - SABnzbd"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://sabnzbd.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: sabnzbd-app
+    identifiers:
+      slug: sabnzbd
+    attrs:
+      name: "SABnzbd"
+      provider: !KeyOf sabnzbd-provider
+      meta_launch_url: !Format ["https://sabnzbd.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf sabnzbd-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf sabnzbd-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Fiber
+  - model: authentik_providers_proxy.proxyprovider
+    id: fiber-provider
+    identifiers:
+      name: "Homelab - Fiber"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://fiber.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: fiber-app
+    identifiers:
+      slug: fiber
+    attrs:
+      name: "Fiber"
+      provider: !KeyOf fiber-provider
+      meta_launch_url: !Format ["https://fiber.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf fiber-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf fiber-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # FreeCAD
+  - model: authentik_providers_proxy.proxyprovider
+    id: freecad-provider
+    identifiers:
+      name: "Homelab - FreeCAD"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://freecad.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: freecad-app
+    identifiers:
+      slug: freecad
+    attrs:
+      name: "FreeCAD"
+      provider: !KeyOf freecad-provider
+      meta_launch_url: !Format ["https://freecad.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf freecad-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf freecad-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Gamarr
+  - model: authentik_providers_proxy.proxyprovider
+    id: gamarr-provider
+    identifiers:
+      name: "Homelab - Gamarr"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://gamarr.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: gamarr-app
+    identifiers:
+      slug: gamarr
+    attrs:
+      name: "Gamarr"
+      provider: !KeyOf gamarr-provider
+      meta_launch_url: !Format ["https://gamarr.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf gamarr-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf gamarr-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Homepage
+  - model: authentik_providers_proxy.proxyprovider
+    id: homepage-provider
+    identifiers:
+      name: "Homelab - Homepage"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://homepage.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: homepage-app
+    identifiers:
+      slug: homepage
+    attrs:
+      name: "Homepage"
+      provider: !KeyOf homepage-provider
+      meta_launch_url: !Format ["https://homepage.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf homepage-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf homepage-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Kopia
+  - model: authentik_providers_proxy.proxyprovider
+    id: kopia-provider
+    identifiers:
+      name: "Homelab - Kopia"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://backup.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: kopia-app
+    identifiers:
+      slug: kopia
+    attrs:
+      name: "Kopia"
+      provider: !KeyOf kopia-provider
+      meta_launch_url: !Format ["https://backup.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf kopia-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf kopia-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Mermaid
+  - model: authentik_providers_proxy.proxyprovider
+    id: mermaid-provider
+    identifiers:
+      name: "Homelab - Mermaid"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://mermaid.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: mermaid-app
+    identifiers:
+      slug: mermaid
+    attrs:
+      name: "Mermaid"
+      provider: !KeyOf mermaid-provider
+      meta_launch_url: !Format ["https://mermaid.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf mermaid-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf mermaid-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Node-RED
+  - model: authentik_providers_proxy.proxyprovider
+    id: node-red-provider
+    identifiers:
+      name: "Homelab - Node-RED"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://nodered.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: node-red-app
+    identifiers:
+      slug: node-red
+    attrs:
+      name: "Node-RED"
+      provider: !KeyOf node-red-provider
+      meta_launch_url: !Format ["https://nodered.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf node-red-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf node-red-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Piskel
+  - model: authentik_providers_proxy.proxyprovider
+    id: piskel-provider
+    identifiers:
+      name: "Homelab - Piskel"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://piskel.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: piskel-app
+    identifiers:
+      slug: piskel
+    attrs:
+      name: "Piskel"
+      provider: !KeyOf piskel-provider
+      meta_launch_url: !Format ["https://piskel.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf piskel-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf piskel-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Build Monitor — adopt an existing provider by name; preserve its generated credentials.
+  - model: authentik_providers_proxy.proxyprovider
+    id: build-monitor-provider
+    identifiers:
+      name: "Build Monitor"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://projectmonitor.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: build-monitor-app
+    identifiers:
+      slug: build-monitor
+    attrs:
+      name: "Build Monitor"
+      provider: !KeyOf build-monitor-provider
+      meta_launch_url: !Format ["https://projectmonitor.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: any
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf build-monitor-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf build-monitor-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: false
+      failure_result: false
+
+  # SearXNG
+  - model: authentik_providers_proxy.proxyprovider
+    id: searxng-provider
+    identifiers:
+      name: "Homelab - SearXNG"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://search.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: searxng-app
+    identifiers:
+      slug: searxng
+    attrs:
+      name: "SearXNG"
+      provider: !KeyOf searxng-provider
+      meta_launch_url: !Format ["https://search.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf searxng-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf searxng-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Tor Browser
+  - model: authentik_providers_proxy.proxyprovider
+    id: tor-browser-provider
+    identifiers:
+      name: "Homelab - Tor Browser"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://tor.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: tor-browser-app
+    identifiers:
+      slug: tor-browser
+    attrs:
+      name: "Tor Browser"
+      provider: !KeyOf tor-browser-provider
+      meta_launch_url: !Format ["https://tor.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf tor-browser-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf tor-browser-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Tor IP Check
+  - model: authentik_providers_proxy.proxyprovider
+    id: tor-ip-check-provider
+    identifiers:
+      name: "Homelab - Tor IP Check"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://tor-check.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: tor-ip-check-app
+    identifiers:
+      slug: tor-ip-check
+    attrs:
+      name: "Tor IP Check"
+      provider: !KeyOf tor-ip-check-provider
+      meta_launch_url: !Format ["https://tor-check.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf tor-ip-check-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf tor-ip-check-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Warden
+  - model: authentik_providers_proxy.proxyprovider
+    id: warden-provider
+    identifiers:
+      name: "Homelab - Warden"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://warden.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: warden-app
+    identifiers:
+      slug: warden
+    attrs:
+      name: "Warden"
+      provider: !KeyOf warden-provider
+      meta_launch_url: !Format ["https://warden.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf warden-app
+      order: 10
+    attrs:
+      group: !KeyOf homelab-users
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf warden-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # Guard existing OAuth/LDAP applications and the legacy forward-auth gate.
+  # Keep all existing bindings, including the original device exclusion.
+  # All checks must pass; adding a deny to an ANY policy would not suffice.
+  # !Find requires existing applications and prevents placeholder creation.
+  # forward-auth: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-forward-auth
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, forward-auth]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-forward-auth
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # grafana: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-grafana
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, grafana]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-grafana
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # ldap: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-ldap
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, ldap]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-ldap
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # immich: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-immich
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, immich]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-immich
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # mealie: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-mealie
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, mealie]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-mealie
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # vaultwarden: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-vaultwarden
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, vaultwarden]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-vaultwarden
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # forgejo: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-forgejo
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, forgejo]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-forgejo
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # kolibri: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-kolibri
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, kolibri]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-kolibri
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # komga: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-komga
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, komga]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-komga
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # freshrss: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-freshrss
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, freshrss]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-freshrss
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # librechat: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-librechat
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, librechat]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-librechat
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # openwebui: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-openwebui
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, openwebui]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-openwebui
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # paperless: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-paperless
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, paperless]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-paperless
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
+
+  # nextcloud: retain provider settings and existing application metadata.
+  - model: authentik_core.application
+    id: restrict-nextcloud
+    identifiers:
+      pk: !Find [authentik_core.application, [slug, nextcloud]]
+    attrs:
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf restrict-nextcloud
+      order: 100
+    attrs:
+      group: !KeyOf dashboard-clients
+      user: null
+      policy: null
+      enabled: true
+      negate: true
+      failure_result: false
