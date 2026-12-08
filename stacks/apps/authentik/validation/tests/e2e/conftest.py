@@ -199,7 +199,7 @@ def traefik_config():
         assert labels[prefix + ".service"] == "authentik-outpost"
         assert prefix + ".middlewares" not in labels
         routing["http"]["routers"][name] = {
-            "rule": labels[prefix + ".rule"].replace("${BASE_DOMAIN}", "example.test"),
+            "rule": labels[prefix + ".rule"].replace("${BASE_DOMAIN}", "example.test").replace("$$", "$"),
             "priority": int(labels[prefix + ".priority"]), "service": "outpost", "tls": {},
         }
     return routing

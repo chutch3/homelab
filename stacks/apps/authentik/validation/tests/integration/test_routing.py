@@ -55,17 +55,6 @@ def test_providers_cover_tracked_forward_auth_routes(provider_hosts, protected_h
     assert provider_hosts == protected_hosts
 
 
-def test_callback_hosts_match_registered_applications(callback_labels, provider_hosts):
-    rule = callback_labels["traefik.http.routers.authentik-outpost.rule"]
-    assert set(hosts_in(rule)) == provider_hosts
-
-
-def test_callback_hosts_are_unique(callback_labels):
-    rule = callback_labels["traefik.http.routers.authentik-outpost.rule"]
-    hosts = hosts_in(rule)
-    assert len(hosts) == len(set(hosts))
-
-
 def test_auth_callback_host_is_registered(callback_labels):
     rule = callback_labels["traefik.http.routers.authentik-outpost-callback.rule"]
     assert hosts_in(rule) == ["auth.${BASE_DOMAIN}"]

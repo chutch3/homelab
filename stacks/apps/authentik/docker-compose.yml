@@ -173,18 +173,8 @@ services:
                 - "traefik.http.routers.authentik-outpost-callback.service=authentik-outpost"
                 # Forward-auth middleware here would loop login callbacks back through authentication.
                 - >-
-                  traefik.http.routers.authentik-outpost.rule=(Host(`archivebox.${BASE_DOMAIN}`) ||
-                  Host(`ai.${BASE_DOMAIN}`) || Host(`code.${BASE_DOMAIN}`) ||
-                  Host(`disktracker.${BASE_DOMAIN}`) || Host(`deluge.${BASE_DOMAIN}`) ||
-                  Host(`kenku.${BASE_DOMAIN}`) || Host(`nzbget.${BASE_DOMAIN}`) ||
-                  Host(`qbittorrent.${BASE_DOMAIN}`) || Host(`sabnzbd.${BASE_DOMAIN}`) ||
-                  Host(`fiber.${BASE_DOMAIN}`) || Host(`freecad.${BASE_DOMAIN}`) ||
-                  Host(`gamarr.${BASE_DOMAIN}`) || Host(`homepage.${BASE_DOMAIN}`) ||
-                  Host(`backup.${BASE_DOMAIN}`) || Host(`mermaid.${BASE_DOMAIN}`) ||
-                  Host(`nodered.${BASE_DOMAIN}`) || Host(`piskel.${BASE_DOMAIN}`) ||
-                  Host(`projectmonitor.${BASE_DOMAIN}`) || Host(`search.${BASE_DOMAIN}`) ||
-                  Host(`tor.${BASE_DOMAIN}`) || Host(`tor-check.${BASE_DOMAIN}`) ||
-                  Host(`warden.${BASE_DOMAIN}`)) && PathPrefix(`/outpost.goauthentik.io/`)
+                  traefik.http.routers.authentik-outpost.rule=HostRegexp(`^[a-z0-9-]+\.\Q${BASE_DOMAIN}\E$$`)
+                  && PathPrefix(`/outpost.goauthentik.io/`)
                 - "traefik.http.routers.authentik-outpost.entrypoints=websecure"
                 - "traefik.http.routers.authentik-outpost.tls.certresolver=dns"
                 - "traefik.http.routers.authentik-outpost.priority=200"

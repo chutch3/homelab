@@ -12,4 +12,5 @@ def test_forward_auth_migration(authentik_stack, authentik_command, authenticati
     authentik_stack["outpost"].restart(timeout=5)
 
     authentication_check("dashboard_access")
+    authentication_check("callback_routes")
     authentication_check("human_login_and_sso")

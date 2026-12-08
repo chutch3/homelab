@@ -161,16 +161,16 @@ environment and explicitly reapply the blueprint; coordinate DNS/routing separat
 
 ## Callback routing
 
-The Compose outpost router explicitly lists the 22 registered application hosts
-using `Host(...) || Host(...)` and limits requests to the
-`/outpost.goauthentik.io/` path prefix. The existing auth-host callback has its
-own route. Both select the outpost service at priority 200, without forward-auth
-middleware. This replaces the old Traefik v2 named-placeholder wildcard.
+One Traefik v3 rule routes `/outpost.goauthentik.io/` on any single-level subdomain
+of `BASE_DOMAIN` to the outpost. The domain is matched literally; unrelated,
+look-alike, and nested domains are excluded. The existing auth-host route remains.
+Both routes use priority 200 without forward-auth middleware.
 
-When adding a forward-auth application, update both its blueprint and the host
-list. Offline checks compare these inventories. The isolated rehearsal reads the
-actual Compose rules and tests all 23 hosts (22 apps plus auth), rejection of
-unregistered hosts, and protection of similarly named application paths.
+Adding an application requires its blueprint and normal app route, with no edit
+to the callback router. An unregistered subdomain can reach the outpost's reserved
+path, but still needs an Authentik provider to authenticate. Offline checks compare
+the blueprint with protected app routes. The E2E test checks domain boundaries,
+unregistered-app denial, and callback routing before and after migration.
 
 ## Shared-directory mount and copy
 
@@ -338,17 +338,11 @@ These dependencies are local validation tools, not additions to Authentik's imag
 or production startup. To run the suite directly from the `validation/` directory, use
 `uv run pytest`.
 
-Unit tests check reference ordering, permitted model types, omitted credential
-fields, explicit access-group bindings, and the scope of existing-application
-restrictions. Offline integration tests check tracked forward-auth hostname and
-callback coverage. Actual access decisions, including dual group membership,
-are checked by the end-to-end test using Authentik's policy engine.
-The offline tests do not contact Authentik or prove live schema compatibility,
-session behavior or deployment readiness. The YAML
-pre-commit hook parses native tags without executing them.
-The integration tests execute the copy script only against temporary directories,
-checking preview behavior, idempotence, atomic replacement, failure cleanup and
-the worker mount definition. They do not copy files to shared storage.
+Unit tests enforce repository safeguards for configuration, credentials, and
+group privileges. Integration tests check app routes, callback settings, and the
+copy script using temporary directories. The E2E test imports the blueprint into
+Authentik and verifies registration, preservation, access decisions, and login.
+See the [test guide](../validation/README.md) for commands and a diagram.
 
 Edit the blueprint in Git, then review and copy it when deployment is intended.
 Reapplication overwrites specified attributes, while omitted attributes and
