@@ -1,4 +1,3 @@
-from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 import io
 import json
@@ -27,6 +26,8 @@ HERE = Path(__file__).resolve().parent
 APP_ROOT = HERE.parents[2]
 BLUEPRINT = APP_ROOT / "blueprints/forward-auth-applications.yaml"
 RESOURCE_LABEL = "io.homelab.authentik-test"
+SERVER_IMAGE = "authentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
+OUTPOST_IMAGE = "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069d7e31c1139098e44f92eb7d63336c07f8"
 
 
 def copy_files(container, files):
@@ -112,97 +113,179 @@ def redactions():
 
 
 @pytest.fixture
-def authentik_stack(docker_network, tls_certificate, redactions):
+def container_factory(docker_network):
     run_id = uuid4().hex[:12]
-    with ExitStack() as resources:
-        def start(role, image, *, command=None, env=None, memory="256m", aliases=(), **kwargs):
-            container = DockerContainer(
-                image, command=command, env=env, network=docker_network,
-                network_aliases=[role, *aliases], name=f"ak-test-{run_id}-{role}",
-                labels={RESOURCE_LABEL: "true", "traefik.enable": "false"},
-                mem_limit=memory, nano_cpus=1_000_000_000, **kwargs,
-            )
-            return resources.enter_context(container).get_wrapped_container()
 
-        password = secrets.token_urlsafe(32)
-        secret_key = secrets.token_urlsafe(48)
-        redactions.extend([password, secret_key])
-        start("database", "postgres:16-alpine", memory="512m", env={
-            "POSTGRES_USER": "authentik", "POSTGRES_PASSWORD": password, "POSTGRES_DB": "authentik_test",
-        })
-        start("redis", "redis:7-alpine", command="redis-server --save '' --appendonly no", memory="128m")
-        env = {
-            "AUTHENTIK_TEST": "disposable", "TEST_PASSWORD": password,
-            "AUTHENTIK_POSTGRESQL__HOST": "database", "AUTHENTIK_POSTGRESQL__NAME": "authentik_test",
-            "AUTHENTIK_POSTGRESQL__USER": "authentik", "AUTHENTIK_POSTGRESQL__PASSWORD": password,
-            "AUTHENTIK_REDIS__HOST": "redis", "AUTHENTIK_SECRET_KEY": secret_key,
-            "AUTHENTIK_ERROR_REPORTING__ENABLED": "false", "AUTHENTIK_LOG_LEVEL": "warning",
-            "AUTHENTIK_DISABLE_UPDATE_CHECK": "true", "BASE_DOMAIN": "example.test",
-        }
-        server_image = "authentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
-        server = start("server", server_image, command="server", env=env, memory="1536m")
-        worker = start("worker", server_image, command="worker", env=env, memory="1536m")
-        browser_image = resources.enter_context(DockerImage(
-            path=str(HERE / "browser"), tag=f"ak-test-browser:{run_id}", clean_up=True))
-        browser = start("browser", str(browser_image), memory="1536m", shm_size="256m")
-        deadline = time.monotonic() + 300
-        readiness = ["python", "-c", "import urllib.request; urllib.request.urlopen('http://server:9000/-/health/ready/', timeout=3)"]
-        while browser.exec_run(readiness).exit_code != 0:
-            if time.monotonic() >= deadline:
-                pytest.fail("Temporary Authentik server did not become ready", pytrace=False)
-            time.sleep(3)
+    def create(role, image, *, memory="256m", aliases=(), **kwargs):
+        return DockerContainer(
+            image, network=docker_network, network_aliases=[role, *aliases],
+            name=f"ak-test-{run_id}-{role}",
+            labels={RESOURCE_LABEL: "true", "traefik.enable": "false"},
+            mem_limit=memory, nano_cpus=1_000_000_000, **kwargs,
+        )
 
-        copy_files(server, {"/tmp/authentik_commands.py": (HERE / "authentik_commands.py").read_bytes(),
-                            "/tmp/native-blueprint.yaml": BLUEPRINT.read_bytes()})
-        output = run_authentik_command(server, "seed", redactions)
-        config = next((json.loads(line.removeprefix("AUTHENTIK_CONFIG="))
-                       for line in output.splitlines() if line.startswith("AUTHENTIK_CONFIG=")), None)
-        if config is None:
-            pytest.fail("Authentik seed command did not return configuration", pytrace=False)
-        config["human_password"] = password
-        redactions.append(config["outpost_token"])
-        redactions.extend(user["password"] for user in config["users"].values())
+    return create
 
-        backend = start("backend", "python:3.12-alpine", memory="64m",
-                        command=["python", "-m", "http.server", "8080", "--directory", "/tmp"])
-        copy_files(backend, {"/tmp/index.html": "authenticated-test-backend",
-                             "/tmp/dashboard-data": "authenticated-test-backend"})
-        outpost = start("outpost", "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069d7e31c1139098e44f92eb7d63336c07f8", env={
-            "AUTHENTIK_HOST": "http://server:9000", "AUTHENTIK_HOST_BROWSER": "https://auth.example.test",
-            "AUTHENTIK_INSECURE": "true", "AUTHENTIK_TOKEN": config["outpost_token"],
-        }, memory="384m", shm_size="256m")
-        hosts = ["auth.example.test"] + [resolve_url(entry["attrs"]["external_host"], "example.test").removeprefix("https://")
-            for entry in load_blueprint(BLUEPRINT.read_text())["entries"]
-            if entry["model"] == "authentik_providers_proxy.proxyprovider"]
-        config["callback_hosts"] = hosts
-        routing = yaml.safe_load((HERE / "traefik.yml").read_text())
-        compose = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())
-        labels = dict(label.split("=", 1) for label in compose["services"]["proxy"]["deploy"]["labels"])
-        for name in ("authentik-outpost-callback", "authentik-outpost"):
-            prefix = f"traefik.http.routers.{name}"
-            assert labels[prefix + ".service"] == "authentik-outpost"
-            assert prefix + ".middlewares" not in labels
-            routing["http"]["routers"][name] = {
-                "rule": labels[prefix + ".rule"].replace("${BASE_DOMAIN}", "example.test"),
-                "priority": int(labels[prefix + ".priority"]), "service": "outpost", "tls": {},
-            }
-        traefik = start("traefik", "traefik:v3.6.1", memory="128m", aliases=hosts, command=[
-            "--entrypoints.websecure.address=:443", "--providers.file.filename=/tmp/dynamic.yaml",
-            "--log.level=WARN", "--accesslog=false",
-        ])
-        cert, key = tls_certificate
-        copy_files(traefik, {"/tmp/dynamic.yaml": yaml.safe_dump(routing),
-                             "/tmp/test.crt": cert, "/tmp/test.key": key})
-        # Restart because Traefik may have started before its file provider config existed.
-        traefik.restart(timeout=5)
-        copy_files(browser, {"/tmp/client-config.json": json.dumps(config), "/tmp/test.crt": cert,
-                             "/tmp/authentication_checks.py": (HERE / "authentication_checks.py").read_bytes()})
+
+@pytest.fixture
+def test_credentials(redactions):
+    credentials = {"password": secrets.token_urlsafe(32), "secret_key": secrets.token_urlsafe(48)}
+    redactions.extend(credentials.values())
+    return credentials
+
+
+@pytest.fixture
+def database(container_factory, test_credentials):
+    with container_factory("database", "postgres:16-alpine", memory="512m", env={
+        "POSTGRES_USER": "authentik", "POSTGRES_PASSWORD": test_credentials["password"],
+        "POSTGRES_DB": "authentik_test",
+    }) as container:
+        yield container.get_wrapped_container()
+
+
+@pytest.fixture
+def redis(container_factory):
+    with container_factory("redis", "redis:7-alpine", memory="128m",
+                           command="redis-server --save '' --appendonly no") as container:
+        yield container.get_wrapped_container()
+
+
+@pytest.fixture
+def authentik_environment(test_credentials):
+    return {
+        "AUTHENTIK_TEST": "disposable", "TEST_PASSWORD": test_credentials["password"],
+        "AUTHENTIK_POSTGRESQL__HOST": "database", "AUTHENTIK_POSTGRESQL__NAME": "authentik_test",
+        "AUTHENTIK_POSTGRESQL__USER": "authentik",
+        "AUTHENTIK_POSTGRESQL__PASSWORD": test_credentials["password"],
+        "AUTHENTIK_REDIS__HOST": "redis", "AUTHENTIK_SECRET_KEY": test_credentials["secret_key"],
+        "AUTHENTIK_ERROR_REPORTING__ENABLED": "false", "AUTHENTIK_LOG_LEVEL": "warning",
+        "AUTHENTIK_DISABLE_UPDATE_CHECK": "true", "BASE_DOMAIN": "example.test",
+    }
+
+
+@pytest.fixture
+def authentik_worker(container_factory, database, redis, authentik_environment, redactions):
+    with container_factory("worker", SERVER_IMAGE, command="worker",
+                           env=authentik_environment, memory="1536m") as container:
+        worker = container.get_wrapped_container()
         execute(worker, ["mkdir", "-p", "/blueprints/homelab"], redactions, user="0")
         execute(worker, ["chown", "1000:1000", "/blueprints/homelab"], redactions, user="0")
         execute(worker, ["mkdir", "-p", "/tmp/blueprints"], redactions)
         copy_files(worker, {"/tmp/blueprints/forward-auth-applications.yaml": BLUEPRINT.read_bytes(),
                             "/tmp/copy-blueprints.sh": (APP_ROOT / "copy-blueprints.sh").read_bytes()})
-        yield {"server": server, "worker": worker, "outpost": outpost, "browser": browser}
+        yield worker
+
+
+@pytest.fixture
+def authentik_server(container_factory, authentik_worker, authentik_environment):
+    with container_factory("server", SERVER_IMAGE, command="server",
+                           env=authentik_environment, memory="1536m") as container:
+        server = container.get_wrapped_container()
+        deadline = time.monotonic() + 300
+        while True:
+            server.reload()
+            if server.attrs["State"].get("Health", {}).get("Status") == "healthy":
+                break
+            if not server.attrs["State"]["Running"] or time.monotonic() >= deadline:
+                pytest.fail("Temporary Authentik server did not become healthy", pytrace=False)
+            time.sleep(3)
+        yield server
+
+
+@pytest.fixture
+def seeded_authentik(authentik_server, test_credentials, redactions):
+    copy_files(authentik_server, {
+        "/tmp/authentik_commands.py": (HERE / "authentik_commands.py").read_bytes(),
+        "/tmp/native-blueprint.yaml": BLUEPRINT.read_bytes(),
+    })
+    output = run_authentik_command(authentik_server, "seed", redactions)
+    config = next((json.loads(line.removeprefix("AUTHENTIK_CONFIG="))
+                   for line in output.splitlines() if line.startswith("AUTHENTIK_CONFIG=")), None)
+    if config is None:
+        pytest.fail("Authentik seed command did not return configuration", pytrace=False)
+    config["human_password"] = test_credentials["password"]
+    redactions.append(config["outpost_token"])
+    redactions.extend(user["password"] for user in config["users"].values())
+    return config
+
+
+@pytest.fixture
+def outpost(container_factory, seeded_authentik):
+    with container_factory("outpost", OUTPOST_IMAGE, memory="384m", shm_size="256m", env={
+        "AUTHENTIK_HOST": "http://server:9000", "AUTHENTIK_HOST_BROWSER": "https://auth.example.test",
+        "AUTHENTIK_INSECURE": "true", "AUTHENTIK_TOKEN": seeded_authentik["outpost_token"],
+    }) as container:
+        yield container.get_wrapped_container()
+
+
+@pytest.fixture
+def backend(container_factory):
+    with container_factory("backend", "python:3.12-alpine", memory="64m",
+                           command=["python", "-m", "http.server", "8080", "--directory", "/tmp"]) as container:
+        backend = container.get_wrapped_container()
+        copy_files(backend, {"/tmp/index.html": "authenticated-test-backend",
+                             "/tmp/dashboard-data": "authenticated-test-backend"})
+        yield backend
+
+
+@pytest.fixture
+def callback_hosts():
+    return ["auth.example.test"] + [resolve_url(entry["attrs"]["external_host"], "example.test").removeprefix("https://")
+        for entry in load_blueprint(BLUEPRINT.read_text())["entries"]
+        if entry["model"] == "authentik_providers_proxy.proxyprovider"]
+
+
+@pytest.fixture
+def traefik_config():
+    routing = yaml.safe_load((HERE / "traefik.yml").read_text())
+    compose = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())
+    labels = dict(label.split("=", 1) for label in compose["services"]["proxy"]["deploy"]["labels"])
+    for name in ("authentik-outpost-callback", "authentik-outpost"):
+        prefix = f"traefik.http.routers.{name}"
+        assert labels[prefix + ".service"] == "authentik-outpost"
+        assert prefix + ".middlewares" not in labels
+        routing["http"]["routers"][name] = {
+            "rule": labels[prefix + ".rule"].replace("${BASE_DOMAIN}", "example.test"),
+            "priority": int(labels[prefix + ".priority"]), "service": "outpost", "tls": {},
+        }
+    return routing
+
+
+@pytest.fixture
+def traefik(container_factory, outpost, backend, callback_hosts, traefik_config, tls_certificate):
+    with container_factory("traefik", "traefik:v3.6.1", memory="128m", aliases=callback_hosts, command=[
+        "--entrypoints.websecure.address=:443", "--providers.file.filename=/tmp/dynamic.yaml",
+        "--log.level=WARN", "--accesslog=false",
+    ]) as container:
+        traefik = container.get_wrapped_container()
+        cert, key = tls_certificate
+        copy_files(traefik, {"/tmp/dynamic.yaml": yaml.safe_dump(traefik_config),
+                             "/tmp/test.crt": cert, "/tmp/test.key": key})
+        # Restart because Traefik may have started before its file provider config existed.
+        traefik.restart(timeout=5)
+        yield traefik
+
+
+@pytest.fixture
+def browser(container_factory, traefik, seeded_authentik, callback_hosts, tls_certificate):
+    with DockerImage(path=str(HERE / "browser"), tag=f"ak-test-browser:{uuid4().hex[:12]}", clean_up=True) as image:
+        with container_factory("browser", str(image), memory="1536m", shm_size="256m") as container:
+            browser = container.get_wrapped_container()
+            config = {**seeded_authentik, "callback_hosts": callback_hosts}
+            copy_files(browser, {"/tmp/client-config.json": json.dumps(config), "/tmp/test.crt": tls_certificate[0],
+                                 "/tmp/authentication_checks.py": (HERE / "authentication_checks.py").read_bytes()})
+            yield browser
+
+
+@pytest.fixture
+def authentik_stack(authentik_server, authentik_worker, outpost, traefik, browser):
+    return {
+        "server": authentik_server,
+        "worker": authentik_worker,
+        "outpost": outpost,
+        "traefik": traefik,
+        "browser": browser,
+    }
 
 
 @pytest.fixture

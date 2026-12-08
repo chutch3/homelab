@@ -35,6 +35,13 @@ fixtures fail the test when a container command fails; checks do not return
 cached pass/fail summaries. Only the seed command returns configuration needed
 to connect the test components.
 
+Each service has its own fixture and context manager. Fixture arguments declare
+startup dependencies: the Authentik worker needs PostgreSQL and Redis, the server
+waits for its image's health check, `seeded_authentik` provides the outpost token,
+and Traefik and the browser follow the services they use. Pytest tears resources
+down in reverse dependency order, including when a later fixture fails during
+setup. `authentik_stack` only collects the container handles for the test.
+
 Static test routing is in `tests/e2e/traefik.yml`; callback rules are read from
 the actual stack Compose file. The browser image is in `tests/e2e/browser/`.
 No base test class, mixins, or custom environment lifecycle class are used.
@@ -129,7 +136,7 @@ host-only cookies and are checked through Chromium.
 ## Results and troubleshooting
 
 Verified on 2026-12-08 using an isolated Docker engine: **21 offline tests and
-the end-to-end migration test passed**. The migration test took 215 seconds and
+the end-to-end migration test passed**. The migration test took 214 seconds and
 included native `!Env`/`!Format` resolution, 250 policy decisions, all 23 callback
 hosts, native provider preservation, and browser login/SSO. YAML parsing and
 Swarm Compose rendering passed. ShellCheck passed for the unchanged copy script.
@@ -139,6 +146,8 @@ Missing/empty values are rejected by the normal deployment preflight; direct
 `docker stack config` does not enforce that requirement. Cleanup was confirmed:
 no test containers, networks, or temporary browser image remained. This validates the
 disposable environment; no production cutover or shared-storage copy occurred.
+An intentional fixture setup failure after creating the test database also left
+no containers or networks behind.
 
 The reviewed shareable files passed Gitleaks and checks for the deployment
 domain and private IPv4 addresses. Application names and access rules intentionally
