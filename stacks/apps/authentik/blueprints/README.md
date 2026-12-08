@@ -10,7 +10,7 @@ blueprint application, Traefik changes or outpost reassignment has occurred.
 Ansible roles and native OAuth/OIDC provider settings are unchanged. The blueprint
 also adds dashboard-client access restrictions to existing native applications.
 
-On 2026-12-08, the [Testcontainers rehearsal](../validation/README.md) passed
+On 2026-12-08, the [end-to-end migration test](../validation/README.md) passed
 against Authentik 2026.5.2 on an isolated Docker host, including automatic
 application with `!Env`/`!Format`, 250 policy decisions, the actual Compose callback
 rules on all 23 registered hosts, credential/membership preservation, native
@@ -330,7 +330,7 @@ uv run shellcheck stacks/apps/authentik/copy-blueprints.sh
 
 The Python project lives in `stacks/apps/authentik/validation/`, separate from
 the stack definition and deployable blueprints. Its tests are in `tests/unit/`
-and `tests/integration/`,
+and `tests/integration/`, with the migration scenario and pytest fixtures in `tests/e2e/`,
 with dependencies declared in its `pyproject.toml`. Offline checks use pytest and
 PyYAML; the opt-in rehearsal also uses Docker, Testcontainers and cryptography.
 The existing `ci test` runner discovers this layout without any CI-tool changes.

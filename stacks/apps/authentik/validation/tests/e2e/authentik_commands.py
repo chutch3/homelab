@@ -1,4 +1,4 @@
-"""Executed by `ak shell` ONLY inside the disposable rehearsal server."""
+"""Executed by `ak shell` ONLY inside the temporary Authentik server."""
 import json
 import hashlib
 import os
@@ -20,9 +20,9 @@ from authentik.providers.oauth2.models import OAuth2Provider, RedirectURI, Redir
 from authentik.providers.proxy.models import ProxyProvider
 from authentik.tasks.models import Task, TaskLog
 
-assert os.environ.get("AUTHENTIK_REHEARSAL") == "disposable"
-assert settings.DATABASES["default"]["NAME"] == "ak_rehearsal"
-STATE = Path("/tmp/rehearsal-state.json")
+assert os.environ.get("AUTHENTIK_TEST") == "disposable"
+assert settings.DATABASES["default"]["NAME"] == "authentik_test"
+STATE = Path("/tmp/authentik-test-state.json")
 NATIVE_SLUGS = ("grafana", "ldap", "immich", "mealie", "vaultwarden", "forgejo", "kolibri",
                 "komga", "freshrss", "librechat", "openwebui", "paperless", "nextcloud")
 USER_NAMES = ("human", "display", "both", "outsider", "legacy")
@@ -91,7 +91,7 @@ def seed():
         Application.objects.create(name=name, slug=slug, provider=provider)
         providers.append(provider)
     outpost = Outpost.objects.create(
-        name="Rehearsal Proxy", type="proxy", service_connection=None,
+        name="Test Proxy", type="proxy", service_connection=None,
         _config={"authentik_host": "https://auth.example.test", "authentik_host_insecure": True,
                  "log_level": "warning", "refresh_interval": "seconds=10"},
     )
@@ -99,16 +99,16 @@ def seed():
     users = {}
     for name in USER_NAMES:
         user = User.objects.create_user(
-            username=f"rehearsal-{name}", password=os.environ["REHEARSAL_PASSWORD"],
+            username=f"test-{name}", password=os.environ["TEST_PASSWORD"],
             type=UserTypes.INTERNAL if name == "human" else UserTypes.SERVICE_ACCOUNT,
         )
         token = Token.objects.create(
-            identifier=f"rehearsal-{name}", user=user, expiring=False,
+            identifier=f"test-{name}", user=user, expiring=False,
             intent=TokenIntents.INTENT_APP_PASSWORD,
         )
         users[name] = {"username": user.username, "password": token.key}
     for slug in NATIVE_SLUGS:
-        attrs = {"name": f"Rehearsal {slug}", "authorization_flow": authorization,
+        attrs = {"name": f"Test {slug}", "authorization_flow": authorization,
                  "invalidation_flow": invalidation}
         if slug == "ldap":
             provider = LDAPProvider.objects.create(**attrs, base_dn="dc=example,dc=test")
@@ -117,7 +117,7 @@ def seed():
                 matching_mode=RedirectURIMatchingMode.STRICT,
                 url=f"https://{slug}.example.test/oauth/callback",
             )])
-        Application.objects.create(name=f"Rehearsal {slug}", slug=slug, provider=provider,
+        Application.objects.create(name=f"Test {slug}", slug=slug, provider=provider,
                                    policy_engine_mode="any", group="Existing native apps",
                                    meta_launch_url=f"https://{slug}.example.test", meta_description="Preserve me")
     # Reproduce production's original user-specific exclusion on ANY-mode apps.
@@ -137,7 +137,7 @@ def seed():
             "build_client_id": providers[1].client_id}
 
 
-def verify():
+def verify_blueprint_and_reapplication():
     state = json.loads(STATE.read_text())
     deadline = time.monotonic() + 600
     while True:
@@ -164,7 +164,7 @@ def verify():
     assert provider_identity(build) == state["build_identity"], "Existing credentials changed"
     outpost = Outpost.objects.get(pk=state["outpost_id"])
     assert list(outpost.providers.values_list("pk", flat=True)) == [state["domain_id"]]
-    users = {name: User.objects.get(username=f"rehearsal-{name}") for name in USER_NAMES}
+    users = {name: User.objects.get(username=f"test-{name}") for name in USER_NAMES}
     human_group = Group.objects.get(name="homelab-users")
     display_group = Group.objects.get(name="dashboard-clients")
     assert not human_group.users.exists() and not display_group.users.exists()
@@ -212,14 +212,12 @@ def verify():
             expected = name == "human" or (app.slug == "build-monitor" and name in {"display", "both", "legacy"})
             assert actual == expected, f"Policy mismatch: {app.slug}/{name}"
             checks += 1
-    return {"automatic_application": True, "credential_preservation": True,
-            "membership_preservation": True, "outpost_unchanged": True, "policy_checks": checks,
-            "empty_group_checks": empty_group_checks, "native_policy_checks": native_checks,
-            "native_settings_preserved": True, "legacy_exclusions_preserved": True,
-            "missing_native_app_rejected": True}
+    assert checks == 110
+    assert empty_group_checks == 70
+    assert native_checks == 70
 
 
-def cutover():
+def switch_to_single_app_providers():
     # Mixing provider modes can contaminate the outpost's session-cookie settings.
     state = json.loads(STATE.read_text())
     outpost = Outpost.objects.get(pk=state["outpost_id"])
@@ -228,12 +226,18 @@ def cutover():
     attached = ProxyProvider.objects.filter(pk__in=outpost.providers.all())
     assert attached.count() == outpost.providers.count()
     assert set(attached.values_list("mode", flat=True)) == {"forward_single"}
-    return {"single_app_providers": outpost.providers.count()}
+    assert outpost.providers.count() == 22
 
 
 try:
-    result = {"seed": seed, "verify": verify, "cutover": cutover}[os.environ["LAB_ACTION"]]()
+    command = os.environ["TEST_COMMAND"]
+    result = {
+        "seed": seed,
+        "verify_blueprint_and_reapplication": verify_blueprint_and_reapplication,
+        "switch_to_single_app_providers": switch_to_single_app_providers,
+    }[command]()
+    if command == "seed":
+        print("AUTHENTIK_CONFIG=" + json.dumps(result))
 except Exception as error:
     print(f"RuntimeError: {type(error).__name__}: {error}", flush=True)
     raise
-print("REHEARSAL_RESULT=" + json.dumps(result))

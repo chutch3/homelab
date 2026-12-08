@@ -11,7 +11,7 @@ import urllib.request
 
 
 CONFIG = json.loads(Path("/tmp/client-config.json").read_text())
-TLS = ssl.create_default_context(cafile="/tmp/rehearsal.crt")
+TLS = ssl.create_default_context(cafile="/tmp/test.crt")
 BUILD = "https://projectmonitor.example.test"
 OTHER = "https://archivebox.example.test"
 AUTH = "https://auth.example.test"
@@ -36,7 +36,7 @@ def fetch(client, url, data=None, headers=None):
         return response
 
 
-def baseline():
+def check_domain_cookie_baseline():
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
         try:
@@ -53,12 +53,12 @@ def baseline():
             assert sessions and all(value["path"] == "/" and value["secure"] and value["httponly"]
                                     and value["samesite"].lower() == "lax"
                                     and 86400 <= int(value["max-age"]) <= 86401 for value in sessions)
-            return {"domain_cookie": True, "redirect": response.status}
+            return
         time.sleep(2)
     raise AssertionError("Domain-provider baseline did not become ready")
 
 
-def callback_checks():
+def check_callback_routes():
     for host in CONFIG["callback_hosts"]:
         response = fetch(opener(), f"https://{host}/outpost.goauthentik.io/ping")
         assert response.status == 204, f"Callback route for {host}: HTTP {response.status}"
@@ -69,11 +69,10 @@ def callback_checks():
         assert response.status != 204, "Callback route accepted an unregistered host"
     response = fetch(opener(), BUILD + "/outpost.goauthentik.io-application/ping")
     assert response.status == 302, "Callback path prefix swallowed an application path"
-    return {"registered_hosts": len(CONFIG["callback_hosts"]), "unregistered_hosts_rejected": True,
-            "application_path_protected": True}
+    assert len(CONFIG["callback_hosts"]) == 23
 
 
-def http_checks():
+def check_dashboard_access():
     jar = http.cookiejar.CookieJar()
     client = opener(jar)
     credential = CONFIG["users"]["display"]
@@ -84,9 +83,17 @@ def http_checks():
     }).encode())
     assert token_response.status == 200, f"Credential exchange: HTTP {token_response.status}"
     access_token = json.load(token_response)["access_token"]
-    response = fetch(client, BUILD, headers={"Authorization": f"Bearer {access_token}"})
-    assert response.status == 200, f"Display dashboard: HTTP {response.status}"
-    assert b"dashboard-rehearsal-backend" in response.read()
+    deadline = time.monotonic() + 150
+    while True:
+        try:
+            response = fetch(client, BUILD, headers={"Authorization": f"Bearer {access_token}"})
+            if response.status == 200:
+                break
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        assert time.monotonic() < deadline, "Dashboard access did not become ready after outpost restart"
+        time.sleep(2)
+    assert b"authenticated-test-backend" in response.read()
     repeated = fetch(client, BUILD + "/dashboard-data", headers={"Authorization": f"Bearer {access_token}"})
     assert repeated.status == 200, "Repeated bearer authentication failed"
     assert fetch(client, BUILD).status == 302, "A request without credentials was unexpectedly allowed"
@@ -96,18 +103,15 @@ def http_checks():
     assert allowed_basic.status == 200, f"Valid app-password: HTTP {allowed_basic.status}"
     denied = fetch(opener(), OTHER, headers={"Authorization": f"Basic {basic}"})
     assert denied.status in (302, 401, 403), f"Display reached another app: HTTP {denied.status}"
-    assert b"dashboard-rehearsal-backend" not in denied.read()
+    assert b"authenticated-test-backend" not in denied.read()
     invalid = fetch(opener(), BUILD, headers={"Authorization": "Bearer invalid"})
     assert invalid.status in (302, 401, 403), f"Invalid bearer: HTTP {invalid.status}"
-    assert b"dashboard-rehearsal-backend" not in invalid.read()
+    assert b"authenticated-test-backend" not in invalid.read()
     anonymous = fetch(opener(), BUILD)
     assert anonymous.status == 302
-    return {"display_login": True, "bearer_reuse": True, "per_request_authentication": True,
-            "other_app_denied": denied.status, "invalid_credential_denied": invalid.status,
-            "anonymous_redirect": anonymous.status}
 
 
-def browser_checks():
+def check_human_login_and_sso():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
@@ -132,21 +136,22 @@ def browser_checks():
             location = urllib.parse.urlsplit(page.url)
             raise AssertionError(f"Human callback failed at {location.hostname}{location.path}; "
                                  f"callback errors={callback_errors}") from error
-        assert "dashboard-rehearsal-backend" in page.content()
+        assert "authenticated-test-backend" in page.content()
         page.goto(OTHER)
         page.wait_for_url(OTHER + "/", timeout=60000)
-        assert "dashboard-rehearsal-backend" in page.content()
+        assert "authenticated-test-backend" in page.content()
         assert not callback_errors, "A login callback returned an error"
         cookies = [c for c in context.cookies() if c["name"].startswith("authentik_proxy_")]
         assert {"projectmonitor.example.test", "archivebox.example.test"} <= {c["domain"] for c in cookies}
         assert all(c["secure"] and c["httpOnly"] and c["sameSite"] == "Lax" and c["path"] == "/"
                    and 86300 <= c["expires"] - time.time() <= 86500 for c in cookies)
         browser.close()
-    return {"human_login": True, "cross_app_sso": True, "callback_errors": 0,
-            "cookie_attributes": True}
 
 
 import sys
-result = {"baseline": baseline, "callbacks": callback_checks,
-          "http": http_checks, "browser": browser_checks}[sys.argv[1]]()
-print("REHEARSAL_RESULT=" + json.dumps(result))
+{
+    "domain_cookie_baseline": check_domain_cookie_baseline,
+    "callback_routes": check_callback_routes,
+    "dashboard_access": check_dashboard_access,
+    "human_login_and_sso": check_human_login_and_sso,
+}[sys.argv[1]]()

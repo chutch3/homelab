@@ -17,7 +17,29 @@ Unit tests inspect the native YAML and its access rules. Integration tests run
 the copy script only against temporary local directories. Neither starts Docker
 containers nor connects to live Authentik.
 
-## Isolated Testcontainers rehearsal
+## End-to-end test structure
+
+The Python files for the migration scenario live together in `tests/e2e/`:
+
+| File | Responsibility |
+| --- | --- |
+| `conftest.py` | Pytest fixtures for the Docker endpoint, network, certificate, containers, and command functions; teardown uses context managers. |
+| `test_forward_auth.py` | The explicit sequence: baseline, callback checks, blueprint application and verification, outpost switch, dashboard access, and browser SSO. |
+| `authentik_commands.py` | Commands executed through `ak shell` inside the temporary Authentik server. |
+| `authentication_checks.py` | HTTP and browser assertions executed inside the browser container. |
+
+Each test gets a fresh network and stack. Setup seeds the original configuration
+and stages files without importing the blueprint. The migration is one test so
+its state changes do not depend on test collection order. The two command
+fixtures fail the test when a container command fails; checks do not return
+cached pass/fail summaries. Only the seed command returns configuration needed
+to connect the test components.
+
+Static test routing is in `tests/e2e/traefik.yml`; callback rules are read from
+the actual stack Compose file. The browser image is in `tests/e2e/browser/`.
+No base test class, mixins, or custom environment lifecycle class are used.
+
+## Running the isolated Testcontainers test
 
 Prerequisites: Python/uv, access to a Linux Docker engine, enough capacity for
 roughly 6 GiB of container memory limits, and access to the public image registries.
@@ -56,11 +78,11 @@ retrying. The harness also explicitly tears down its containers and network.
 Authentik server and proxy use the production 2026.5.2 image digests through the
 official Docker Hub mirror because GHCR denied the initial pull. Supporting
 images are PostgreSQL 16, Redis 7, Traefik 3.6.1, Python 3.12 and Playwright 1.56.0.
-The browser image is built from `fixtures/browser/Dockerfile`; its temporary tag
+The browser image is built from `tests/e2e/browser/Dockerfile`; its temporary tag
 is removed at teardown. Downloaded base images and Docker build cache may remain.
 No host-wide image or volume prune is performed.
 
-### What the rehearsal checks
+### What the migration test checks
 
 1. Pass the reserved test domain as `BASE_DOMAIN` to the disposable Authentik
    containers, independently of the real deployment's `.env`. Create a fresh
@@ -102,12 +124,12 @@ Header authentication does not create a browser session in this Authentik build.
 An unattended client must send its bearer credential on each protected request,
 including subresources/API calls, and renew it when it expires. A token on the
 initial WebView navigation alone is insufficient. Human browser sessions use
-host-only cookies and are tested separately.
+host-only cookies and are checked through Chromium.
 
 ## Results and troubleshooting
 
 Verified on 2026-12-08 using an isolated Docker engine: **21 offline tests and
-4 end-to-end tests passed**. The expanded end-to-end run took 228 seconds and
+the end-to-end migration test passed**. The migration test took 215 seconds and
 included native `!Env`/`!Format` resolution, 250 policy decisions, all 23 callback
 hosts, native provider preservation, and browser login/SSO. YAML parsing and
 Swarm Compose rendering passed. ShellCheck passed for the unchanged copy script.
@@ -115,30 +137,30 @@ The offline suite checks that `BASE_DOMAIN` is declared as
 required in the stack's `pre-flight.yml` and forwarded to both Authentik services.
 Missing/empty values are rejected by the normal deployment preflight; direct
 `docker stack config` does not enforce that requirement. Cleanup was confirmed:
-no rehearsal containers or networks remained. This validates the
+no test containers, networks, or temporary browser image remained. This validates the
 disposable environment; no production cutover or shared-storage copy occurred.
 
 The reviewed shareable files passed Gitleaks and checks for the deployment
 domain and private IPv4 addresses. Application names and access rules intentionally
 remain in Git; this is not a privacy audit of the whole repository or its history.
 
-Sanitized result booleans and container exit/OOM states are written to
-`.artifacts/latest.json` (Git-ignored). Only a passing pytest run is a successful
-rehearsal. Partial summaries from failed setup are not a pass. Raw logs, passwords,
-tokens, cookies, and OAuth callback URLs are not saved by the harness.
+Pytest reports the result directly; no custom result-summary file is generated.
+Container command failures report filtered errors with known credentials and
+URLs redacted. Raw container logs and generated credentials are not saved.
 
 On failure, the fixture closes its resources. Ryuk also covers interrupted runs.
 To inspect this harness's resources on the explicitly chosen engine:
 
 ```sh
 docker --host "$AUTHENTIK_TEST_DOCKER_HOST" ps -a \
-  --filter label=io.homelab.authentik-rehearsal
+  --filter label=io.homelab.authentik-test
 docker --host "$AUTHENTIK_TEST_DOCKER_HOST" network ls \
-  --filter label=io.homelab.authentik-rehearsal
+  --filter label=io.homelab.authentik-test
 ```
 
-If cleanup was interrupted, remove only resources matching the specific failed
-run ID label. Never use a global prune or delete production resources.
+If cleanup was interrupted, inspect the listed resources and remove only the
+containers and network belonging to that failed test. Never use a global prune
+or delete production resources.
 
 The live cutover remains a separate reviewed operation. Test success never
 triggers a shared-storage copy, production deployment or outpost reassignment.
