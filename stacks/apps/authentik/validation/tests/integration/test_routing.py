@@ -5,7 +5,7 @@ import subprocess
 import pytest
 import yaml
 
-from blueprint_data import load_blueprint, resolve_url
+from blueprint_yaml import load_blueprint, resolve_url
 
 
 APP_ROOT = Path(__file__).resolve().parents[3]

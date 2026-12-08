@@ -18,5 +18,5 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = ["tests"]
 testpaths = ["tests/unit", "tests/integration"]

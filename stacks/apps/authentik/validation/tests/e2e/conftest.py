@@ -19,7 +19,7 @@ from testcontainers.core.image import DockerImage
 from testcontainers.core.network import Network
 import yaml
 
-from blueprint_data import load_blueprint, resolve_url
+from blueprint_yaml import load_blueprint, resolve_url
 
 
 HERE = Path(__file__).resolve().parent
