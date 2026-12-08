@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from blueprint_data import Reference, load_blueprint, resolve_url
+from blueprint_data import Reference, load_blueprint, references, resolve_url
 
 
 APP_ROOT = Path(__file__).resolve().parents[3]
 BLUEPRINT = load_blueprint((APP_ROOT / "blueprints/forward-auth-applications.yaml").read_text())
+REFERENCES = list(references(BLUEPRINT))
 # Audited scope, kept independent of the YAML so additions/omissions require review.
 DASHBOARD_CLIENT_DENY_APPS = {
     "forward-auth", "grafana", "ldap", "immich", "mealie", "vaultwarden", "forgejo",
@@ -46,9 +47,9 @@ def test_blueprint_is_automatically_instantiated():
     assert BLUEPRINT["metadata"]["labels"]["blueprints.goauthentik.io/instantiate"] == "true"
 
 
-def test_blueprint_only_manages_approved_model_types():
-    models = {entry["model"] for entry in BLUEPRINT["entries"]}
-    assert models <= {
+@pytest.mark.parametrize("entry", BLUEPRINT["entries"], ids=lambda entry: entry_id(entry))
+def test_blueprint_only_manages_approved_model_types(entry):
+    assert entry["model"] in {
         "authentik_core.group",
         "authentik_core.application",
         "authentik_providers_proxy.proxyprovider",
@@ -56,14 +57,14 @@ def test_blueprint_only_manages_approved_model_types():
     }
 
 
-def test_entries_only_create_or_update_objects():
-    states = {entry.get("state", "present") for entry in BLUEPRINT["entries"]}
-    assert states <= {"present", "created"}
+@pytest.mark.parametrize("entry", BLUEPRINT["entries"], ids=lambda entry: entry_id(entry))
+def test_entries_only_create_or_update_objects(entry):
+    assert entry.get("state", "present") in {"present", "created"}
 
 
-def test_entries_are_unconditional():
-    for entry in BLUEPRINT["entries"]:
-        assert not entry.get("conditions"), entry["identifiers"]
+@pytest.mark.parametrize("entry", BLUEPRINT["entries"], ids=lambda entry: entry_id(entry))
+def test_entries_are_unconditional(entry):
+    assert not entry.get("conditions")
 
 
 def test_entry_ids_are_unique():
@@ -72,38 +73,45 @@ def test_entry_ids_are_unique():
     assert duplicates == set()
 
 
-def test_keyof_references_point_to_earlier_entries():
-    seen = set()
-    for entry in BLUEPRINT["entries"]:
-        for reference in references(entry):
-            if reference.tag == "KeyOf":
-                assert reference.value in seen, entry["identifiers"]
-        if "id" in entry:
-            seen.add(entry["id"])
+@pytest.mark.parametrize(
+    "entry_index", range(len(BLUEPRINT["entries"])),
+    ids=lambda index: entry_id(BLUEPRINT["entries"][index]),
+)
+def test_keyof_references_point_to_earlier_entries(entry_index):
+    entry = BLUEPRINT["entries"][entry_index]
+    earlier_ids = {earlier["id"] for earlier in BLUEPRINT["entries"][:entry_index] if "id" in earlier}
+    referenced_ids = {reference.value for reference in references(entry) if reference.tag == "KeyOf"}
+    assert referenced_ids <= earlier_ids
 
 
-def test_find_references_only_use_approved_existing_objects():
+@pytest.mark.parametrize(
+    "reference", [ref for ref in REFERENCES if ref.tag == "Find"],
+    ids=lambda reference: str(reference.value),
+)
+def test_find_references_only_use_approved_existing_objects(reference):
     allowed = [
         Reference("Find", ["authentik_flows.flow", ["slug", "default-provider-authorization-implicit-consent"]]),
         Reference("Find", ["authentik_flows.flow", ["slug", "default-provider-invalidation-flow"]]),
     ]
     allowed.extend(Reference("Find", ["authentik_core.application", ["slug", slug]])
                    for slug in DASHBOARD_CLIENT_DENY_APPS)
-    for reference in references(BLUEPRINT):
-        if reference.tag == "Find":
-            assert reference in allowed
+    assert reference in allowed
 
 
-def test_environment_references_only_read_base_domain():
-    for reference in references(BLUEPRINT):
-        if reference.tag == "Env":
-            assert reference.value == "BASE_DOMAIN"
+@pytest.mark.parametrize(
+    "reference", [ref for ref in REFERENCES if ref.tag == "Env"],
+    ids=lambda reference: str(reference.value),
+)
+def test_environment_references_only_read_base_domain(reference):
+    assert reference.value == "BASE_DOMAIN"
 
 
-def test_formatted_urls_use_the_domain_placeholder():
-    for reference in references(BLUEPRINT):
-        if reference.tag == "Format":
-            resolve_url(reference, "example.test")
+@pytest.mark.parametrize(
+    "reference", [ref for ref in REFERENCES if ref.tag == "Format"],
+    ids=lambda reference: str(reference.value),
+)
+def test_formatted_urls_use_the_domain_placeholder(reference):
+    resolve_url(reference, "example.test")
 
 
 def test_groups_match_the_access_roles():
@@ -226,7 +234,7 @@ def entries_of(model):
 
 
 def entry_id(entry):
-    return entry.get("id", "unnamed-entry")
+    return entry.get("id", str(entry["identifiers"]))
 
 
 def bindings_for(application):
@@ -234,18 +242,6 @@ def bindings_for(application):
     bindings = [binding for binding in entries_of("authentik_policies.policybinding")
                 if binding["identifiers"]["target"] == target]
     return sorted(bindings, key=lambda binding: binding["identifiers"]["order"])
-
-
-def references(value):
-    if isinstance(value, Reference):
-        yield value
-        yield from references(value.value)
-    elif isinstance(value, dict):
-        for child in value.values():
-            yield from references(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from references(child)
 
 
 def field_names(value):

@@ -14,8 +14,10 @@ uv run ci test authentik
 ```
 
 Unit tests check blueprint structure, provider settings, and declared group
-bindings directly. Application and provider cases use their entry IDs in pytest
-output. Authentik's actual policy decisions are exercised by the end-to-end test.
+bindings directly. Per-entry and per-reference checks use parametrized cases so
+failures identify the object being checked. Collection checks, such as uniqueness,
+still compare the whole collection. Authentik's actual policy decisions are
+exercised by the end-to-end test.
 
 Offline integration tests compare the blueprint with tracked Compose routes,
 check callback configuration, and run the copy script against temporary local
@@ -139,7 +141,7 @@ host-only cookies and are checked through Chromium.
 
 ## Results and troubleshooting
 
-Verified on 2026-12-08: **241 offline test cases passed**. The end-to-end migration
+Verified on 2026-12-08: **852 offline test cases passed**. The end-to-end migration
 test last passed against an isolated Docker engine in 214 seconds and
 included native `!Env`/`!Format` resolution, 250 policy decisions, all 23 callback
 hosts, native provider preservation, and browser login/SSO. YAML parsing and

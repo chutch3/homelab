@@ -35,6 +35,18 @@ def load_blueprint(text):
     return yaml.load(text, Loader=BlueprintLoader)
 
 
+def references(value):
+    if isinstance(value, Reference):
+        yield value
+        yield from references(value.value)
+    elif isinstance(value, dict):
+        for child in value.values():
+            yield from references(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from references(child)
+
+
 def resolve_url(value, base_domain):
     if not isinstance(value, Reference) or value.tag != "Format":
         raise ValueError("Blueprint URLs must use !Format with !Env BASE_DOMAIN")
