@@ -13,9 +13,13 @@ From the homelab repo root:
 uv run ci test authentik
 ```
 
-Unit tests inspect the native YAML and its access rules. Integration tests run
-the copy script only against temporary local directories. Neither starts Docker
-containers nor connects to live Authentik.
+Unit tests check blueprint structure, provider settings, and declared group
+bindings directly. Application and provider cases use their entry IDs in pytest
+output. Authentik's actual policy decisions are exercised by the end-to-end test.
+
+Offline integration tests compare the blueprint with tracked Compose routes,
+check callback configuration, and run the copy script against temporary local
+directories. Neither fast tier starts Docker containers or contacts live Authentik.
 
 ## End-to-end test structure
 
@@ -135,8 +139,8 @@ host-only cookies and are checked through Chromium.
 
 ## Results and troubleshooting
 
-Verified on 2026-12-08 using an isolated Docker engine: **21 offline tests and
-the end-to-end migration test passed**. The migration test took 214 seconds and
+Verified on 2026-12-08: **241 offline test cases passed**. The end-to-end migration
+test last passed against an isolated Docker engine in 214 seconds and
 included native `!Env`/`!Format` resolution, 250 policy decisions, all 23 callback
 hosts, native provider preservation, and browser login/SSO. YAML parsing and
 Swarm Compose rendering passed. ShellCheck passed for the unchanged copy script.

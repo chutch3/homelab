@@ -338,11 +338,13 @@ These dependencies are local validation tools, not additions to Authentik's imag
 or production startup. To run the suite directly from the `validation/` directory, use
 `uv run pytest`.
 
-The tests check tracked forward-auth hostname coverage, reference ordering,
-permitted model types, credential preservation and a human/dashboard-client/no-group access
-matrix (including dual membership), callback host coverage, and the scope of
-existing-application restrictions. The offline tests do not contact Authentik or prove live
-schema compatibility, session behavior or deployment readiness. The YAML
+Unit tests check reference ordering, permitted model types, omitted credential
+fields, explicit access-group bindings, and the scope of existing-application
+restrictions. Offline integration tests check tracked forward-auth hostname and
+callback coverage. Actual access decisions, including dual group membership,
+are checked by the end-to-end test using Authentik's policy engine.
+The offline tests do not contact Authentik or prove live schema compatibility,
+session behavior or deployment readiness. The YAML
 pre-commit hook parses native tags without executing them.
 The integration tests execute the copy script only against temporary directories,
 checking preview behavior, idempotence, atomic replacement, failure cleanup and
