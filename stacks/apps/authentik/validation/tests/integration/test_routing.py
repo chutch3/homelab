@@ -13,17 +13,6 @@ ROOT = APP_ROOT.parents[2]
 CALLBACK_ROUTERS = ("authentik-outpost", "authentik-outpost-callback")
 
 
-def labels_for(service):
-    labels = service.get("deploy", {}).get("labels", {})
-    if isinstance(labels, list):
-        return dict(label.split("=", 1) for label in labels if "=" in label)
-    return labels
-
-
-def hosts_in(rule):
-    return re.findall(r"Host\(`([^`]+)`\)", rule)
-
-
 @pytest.fixture(scope="module")
 def provider_hosts():
     blueprint = load_blueprint((APP_ROOT / "blueprints/forward-auth-applications.yaml").read_text())
@@ -117,3 +106,14 @@ def test_authentik_receives_the_blueprint_domain(authentik_compose, service):
 @pytest.mark.parametrize("service", ["server", "worker"])
 def test_authentik_does_not_receive_the_whole_env_file(authentik_compose, service):
     assert "env_file" not in authentik_compose["services"][service]
+
+
+def labels_for(service):
+    labels = service.get("deploy", {}).get("labels", {})
+    if isinstance(labels, list):
+        return dict(label.split("=", 1) for label in labels if "=" in label)
+    return labels
+
+
+def hosts_in(rule):
+    return re.findall(r"Host\(`([^`]+)`\)", rule)

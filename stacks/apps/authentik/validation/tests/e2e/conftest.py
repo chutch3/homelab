@@ -30,50 +30,6 @@ SERVER_IMAGE = "authentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a0160
 OUTPOST_IMAGE = "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069d7e31c1139098e44f92eb7d63336c07f8"
 
 
-def copy_files(container, files):
-    stream = io.BytesIO()
-    with tarfile.open(fileobj=stream, mode="w") as archive:
-        for path, data in files.items():
-            if isinstance(data, str):
-                data = data.encode()
-            entry = tarfile.TarInfo(path.lstrip("/"))
-            entry.size = len(data)
-            entry.mode = 0o644 if path.endswith((".yaml", ".py", ".crt")) else 0o600
-            entry.uid = entry.gid = 1000
-            archive.addfile(entry, io.BytesIO(data))
-    container.put_archive("/", stream.getvalue())
-
-
-def execute(container, argv, redactions, *, environment=None, user=None):
-    __tracebackhide__ = True
-    result = container.exec_run(argv, environment=environment, user=user)
-    text = re.sub(r"\x1b\[[0-9;]*m", "", result.output.decode(errors="replace"))
-    if result.exit_code:
-        # Bootstrap logs can contain credentials and OAuth callback URLs.
-        safe_lines = [line for line in text.splitlines()
-                      if re.match(r"^(?:[a-zA-Z_]+\.)*[a-zA-Z_]*(?:Error|Exception):", line)]
-        if not safe_lines:
-            for line in text.splitlines():
-                try:
-                    event = json.loads(line)
-                except (ValueError, TypeError):
-                    continue
-                if isinstance(event, dict) and "event" in event:
-                    safe_lines.append(str(event["event"]))
-        message = re.sub(r"https?://\S+", "[URL omitted]", " ".join(safe_lines))
-        for secret in redactions:
-            message = message.replace(secret, "[redacted]")
-        pytest.fail(f"Container command failed ({result.exit_code}): {message}", pytrace=False)
-    return text
-
-
-def run_authentik_command(server, command, redactions):
-    __tracebackhide__ = True
-    return execute(server, ["ak", "shell", "-c",
-        "exec(open('/tmp/authentik_commands.py').read())"], redactions,
-        environment={"TEST_COMMAND": command})
-
-
 @pytest.fixture(scope="session")
 def docker_endpoint():
     endpoint = os.environ.get("AUTHENTIK_TEST_DOCKER_HOST")
@@ -302,3 +258,47 @@ def authentication_check(authentik_stack, redactions):
         __tracebackhide__ = True
         execute(authentik_stack["browser"], ["python", "/tmp/authentication_checks.py", check], redactions)
     return run
+
+
+def copy_files(container, files):
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        for path, data in files.items():
+            if isinstance(data, str):
+                data = data.encode()
+            entry = tarfile.TarInfo(path.lstrip("/"))
+            entry.size = len(data)
+            entry.mode = 0o644 if path.endswith((".yaml", ".py", ".crt")) else 0o600
+            entry.uid = entry.gid = 1000
+            archive.addfile(entry, io.BytesIO(data))
+    container.put_archive("/", stream.getvalue())
+
+
+def execute(container, argv, redactions, *, environment=None, user=None):
+    __tracebackhide__ = True
+    result = container.exec_run(argv, environment=environment, user=user)
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.output.decode(errors="replace"))
+    if result.exit_code:
+        # Bootstrap logs can contain credentials and OAuth callback URLs.
+        safe_lines = [line for line in text.splitlines()
+                      if re.match(r"^(?:[a-zA-Z_]+\.)*[a-zA-Z_]*(?:Error|Exception):", line)]
+        if not safe_lines:
+            for line in text.splitlines():
+                try:
+                    event = json.loads(line)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(event, dict) and "event" in event:
+                    safe_lines.append(str(event["event"]))
+        message = re.sub(r"https?://\S+", "[URL omitted]", " ".join(safe_lines))
+        for secret in redactions:
+            message = message.replace(secret, "[redacted]")
+        pytest.fail(f"Container command failed ({result.exit_code}): {message}", pytrace=False)
+    return text
+
+
+def run_authentik_command(server, command, redactions):
+    __tracebackhide__ = True
+    return execute(server, ["ak", "shell", "-c",
+        "exec(open('/tmp/authentik_commands.py').read())"], redactions,
+        environment={"TEST_COMMAND": command})

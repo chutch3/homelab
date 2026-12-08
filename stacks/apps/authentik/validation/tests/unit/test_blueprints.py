@@ -30,39 +30,12 @@ DASHBOARD_ALLOW_RULE = {
 DASHBOARD_DENY_RULE = {**DASHBOARD_ALLOW_RULE, "negate": True}
 
 
-def entries_of(model):
-    return [entry for entry in BLUEPRINT["entries"] if entry["model"] == model]
-
-
-GROUPS = entries_of("authentik_core.group")
-PROVIDERS = entries_of("authentik_providers_proxy.proxyprovider")
-APPLICATIONS = entries_of("authentik_core.application")
+GROUPS = [entry for entry in BLUEPRINT["entries"] if entry["model"] == "authentik_core.group"]
+PROVIDERS = [entry for entry in BLUEPRINT["entries"] if entry["model"] == "authentik_providers_proxy.proxyprovider"]
+APPLICATIONS = [entry for entry in BLUEPRINT["entries"] if entry["model"] == "authentik_core.application"]
 FORWARD_APPS = [app for app in APPLICATIONS if "provider" in app["attrs"]]
 EXISTING_APPS = [app for app in APPLICATIONS if "provider" not in app["attrs"]]
 OTHER_APPS = [app for app in FORWARD_APPS if app["identifiers"]["slug"] != "build-monitor"]
-
-
-def entry_id(entry):
-    return entry.get("id", "unnamed-entry")
-
-
-def bindings_for(application):
-    target = Reference("KeyOf", application["id"])
-    bindings = [binding for binding in entries_of("authentik_policies.policybinding")
-                if binding["identifiers"]["target"] == target]
-    return sorted(bindings, key=lambda binding: binding["identifiers"]["order"])
-
-
-def references(value):
-    if isinstance(value, Reference):
-        yield value
-        yield from references(value.value)
-    elif isinstance(value, dict):
-        for child in value.values():
-            yield from references(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from references(child)
 
 
 def test_blueprint_version():
@@ -138,29 +111,29 @@ def test_groups_match_the_access_roles():
     assert sorted(names) == ["dashboard-clients", "homelab-users"]
 
 
-@pytest.mark.parametrize("group", GROUPS, ids=entry_id)
+@pytest.mark.parametrize("group", GROUPS, ids=lambda entry: entry_id(entry))
 def test_groups_do_not_reset_membership_or_grant_admin(group):
     assert group["state"] == "created"
     assert group["attrs"] == {"is_superuser": False}
 
 
-@pytest.mark.parametrize("provider", PROVIDERS, ids=entry_id)
+@pytest.mark.parametrize("provider", PROVIDERS, ids=lambda entry: entry_id(entry))
 def test_providers_use_single_application_mode(provider):
     assert provider["attrs"]["mode"] == "forward_single"
 
 
-@pytest.mark.parametrize("provider", PROVIDERS, ids=entry_id)
+@pytest.mark.parametrize("provider", PROVIDERS, ids=lambda entry: entry_id(entry))
 def test_provider_cookies_are_host_only_with_a_24_hour_lifetime(provider):
     assert provider["attrs"]["cookie_domain"] == ""
     assert provider["attrs"]["access_token_validity"] == "hours=24"
 
 
-@pytest.mark.parametrize("provider", PROVIDERS, ids=entry_id)
+@pytest.mark.parametrize("provider", PROVIDERS, ids=lambda entry: entry_id(entry))
 def test_providers_have_no_authentication_bypass(provider):
     assert provider["attrs"]["skip_path_regex"] == ""
 
 
-@pytest.mark.parametrize("provider", PROVIDERS, ids=entry_id)
+@pytest.mark.parametrize("provider", PROVIDERS, ids=lambda entry: entry_id(entry))
 def test_provider_credentials_are_not_overridden(provider):
     managed_credentials = {"client_id", "client_secret", "cookie_secret"}.intersection(provider["attrs"])
     assert managed_credentials == set()
@@ -182,14 +155,14 @@ def test_forward_application_slugs_are_unique():
     assert len(slugs) == len(set(slugs))
 
 
-@pytest.mark.parametrize("application", FORWARD_APPS, ids=entry_id)
+@pytest.mark.parametrize("application", FORWARD_APPS, ids=lambda entry: entry_id(entry))
 def test_application_launch_url_matches_its_provider(application):
     provider_id = application["attrs"]["provider"].value
     provider = next(provider for provider in PROVIDERS if provider["id"] == provider_id)
     assert application["attrs"]["meta_launch_url"] == provider["attrs"]["external_host"]
 
 
-@pytest.mark.parametrize("application", FORWARD_APPS, ids=entry_id)
+@pytest.mark.parametrize("application", FORWARD_APPS, ids=lambda entry: entry_id(entry))
 def test_forward_application_bindings_have_distinct_orders(application):
     orders = [binding["identifiers"]["order"] for binding in bindings_for(application)]
     assert orders == [10, 20]
@@ -204,7 +177,7 @@ def test_build_monitor_accepts_either_access_group():
     assert rules == [HUMAN_GROUP_RULE, DASHBOARD_ALLOW_RULE]
 
 
-@pytest.mark.parametrize("application", OTHER_APPS, ids=entry_id)
+@pytest.mark.parametrize("application", OTHER_APPS, ids=lambda entry: entry_id(entry))
 def test_other_apps_require_humans_and_exclude_dashboard_clients(application):
     assert application["attrs"]["policy_engine_mode"] == "all"
     rules = [binding["attrs"] for binding in bindings_for(application)]
@@ -230,13 +203,13 @@ def test_existing_application_updates_only_change_policy_mode(slug):
     assert matches[0]["attrs"] == {"policy_engine_mode": "all"}
 
 
-@pytest.mark.parametrize("application", EXISTING_APPS, ids=entry_id)
+@pytest.mark.parametrize("application", EXISTING_APPS, ids=lambda entry: entry_id(entry))
 def test_existing_application_guards_preserve_the_original_exclusion_order(application):
     orders = [binding["identifiers"]["order"] for binding in bindings_for(application)]
     assert orders == [100]  # Existing user exclusions occupy order 0.
 
 
-@pytest.mark.parametrize("application", EXISTING_APPS, ids=entry_id)
+@pytest.mark.parametrize("application", EXISTING_APPS, ids=lambda entry: entry_id(entry))
 def test_existing_application_guards_only_deny_the_dashboard_group(application):
     rules = [binding["attrs"] for binding in bindings_for(application)]
     expected = {**DASHBOARD_DENY_RULE, "user": None, "policy": None}
@@ -245,16 +218,43 @@ def test_existing_application_guards_only_deny_the_dashboard_group(application):
 
 def test_blueprint_does_not_manage_secret_fields_or_group_members():
     forbidden = {"client_secret", "cookie_secret", "password", "token", "private_key", "users"}
+    assert forbidden.intersection(field_names(BLUEPRINT)) == set()
 
-    def check(value):
-        if isinstance(value, dict):
-            assert forbidden.intersection(value) == set()
-            for child in value.values():
-                check(child)
-        elif isinstance(value, list):
-            for child in value:
-                check(child)
-        elif isinstance(value, Reference):
-            check(value.value)
 
-    check(BLUEPRINT)
+def entries_of(model):
+    return [entry for entry in BLUEPRINT["entries"] if entry["model"] == model]
+
+
+def entry_id(entry):
+    return entry.get("id", "unnamed-entry")
+
+
+def bindings_for(application):
+    target = Reference("KeyOf", application["id"])
+    bindings = [binding for binding in entries_of("authentik_policies.policybinding")
+                if binding["identifiers"]["target"] == target]
+    return sorted(bindings, key=lambda binding: binding["identifiers"]["order"])
+
+
+def references(value):
+    if isinstance(value, Reference):
+        yield value
+        yield from references(value.value)
+    elif isinstance(value, dict):
+        for child in value.values():
+            yield from references(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from references(child)
+
+
+def field_names(value):
+    if isinstance(value, dict):
+        yield from value
+        for child in value.values():
+            yield from field_names(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from field_names(child)
+    elif isinstance(value, Reference):
+        yield from field_names(value.value)

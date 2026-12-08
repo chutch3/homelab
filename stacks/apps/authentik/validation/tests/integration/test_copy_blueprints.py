@@ -26,17 +26,6 @@ def copy_setup(tmp_path):
     return script, source, destination
 
 
-def run_copy(setup, *args, env=None):
-    script, _, destination = setup
-    return subprocess.run(
-        ["bash", str(script), "--destination", str(destination), *args],
-        text=True,
-        capture_output=True,
-        env=env,
-        check=False,
-    )
-
-
 def test_default_is_a_nonmutating_preview(copy_setup):
     result = run_copy(copy_setup)
     assert result.returncode == 0, result.stderr
@@ -138,4 +127,15 @@ def test_worker_has_read_only_subdirectory_mount():
     assert all(
         not isinstance(mount, dict) or not mount.get("target", "").startswith("/blueprints")
         for mount in compose["services"]["proxy"].get("volumes", [])
+    )
+
+
+def run_copy(setup, *args, env=None):
+    script, _, destination = setup
+    return subprocess.run(
+        ["bash", str(script), "--destination", str(destination), *args],
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
     )
