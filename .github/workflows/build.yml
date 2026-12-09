@@ -18,9 +18,6 @@ env:
     REGISTRY_NAMESPACE: ${{ github.repository_owner }}
 
 jobs:
-    # Compute what a change touched → two JSON matrices: images to build, and
-    # test projects to run. They are not the same set — tools/ci is a test
-    # project that builds no image, and an image can have no test project.
     detect:
         name: Detect affected
         runs-on: ubuntu-latest
@@ -30,7 +27,7 @@ jobs:
         steps:
             - uses: actions/checkout@v4
               with:
-                  fetch-depth: 0 # need history to diff against the base
+                  fetch-depth: 0
 
             - name: Set up uv
               uses: astral-sh/setup-uv@v5
@@ -49,7 +46,6 @@ jobs:
                   else
                       base="${{ github.event.before }}"
                   fi
-                  # All-zeros (first push / force-push) or unresolvable base → build everything.
                   if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
                      || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
                       files=".github/workflows/build.yml"   # matches TOOLING_GLOBS → all units
@@ -63,10 +59,6 @@ jobs:
                   echo "Affected units:    $units"
                   echo "Affected projects: $projects"
 
-    # One job per affected test project — its unit+integration suite. Projects are
-    # discovered by manifest anywhere in the tree, so the CI tooling under tools/ci
-    # runs here by the same rule as an app, and only when a change reaches it.
-    # `build` needs this, so an image never builds/pushes when its tests fail.
     test:
         name: Test ${{ matrix.project }}
         needs: detect
@@ -84,23 +76,15 @@ jobs:
               with:
                   enable-cache: true
 
-            # For units with a package.json, `ci test` runs their npm test suite
-            # (npm ci + npm run test) — e.g. fiber's browser JS. Harmless for the rest.
             - name: Set up Node
               uses: actions/setup-node@v4
               with:
                   node-version: "22"
 
             - name: Test ${{ matrix.project }}
-              # Runs unit + integration together; the project's --cov-fail-under applies
-              # to their COMBINED coverage. e2e is orchestration-heavy and runs separately
-              # (e2e.yml / `ci test --tier e2e`). Keyed on the build context so multi-image
-              # stacks test the right subtree; runs pytest and/or npm test per unit, and
-              # no-ops for units with neither a pyproject nor a package.json (devbox).
               run: uv run ci test "${{ matrix.project }}"
 
-    # Always-run required check for tests (mirrors Build gate) — this, not the
-    # path-filtered matrix, is what branch protection should require.
+    # Branch protection requires this gate even when the test matrix is empty.
     test-gate:
         name: Test gate
         needs: [detect, test]
@@ -114,12 +98,10 @@ jobs:
                   fi
                   echo "All affected tests passed (or nothing to test)."
 
-    # One job per affected image. PR builds (no push); main pushes :sha + :latest.
     build:
         name: Build ${{ matrix.service }}
         needs: [detect, test]
-        # `test` is skipped when a change touches no test project (an image-only
-        # change); that must not skip the build, but a test failure must stop it.
+        # Allow builds when the test matrix is empty.
         if: >-
             always() && needs.detect.outputs.units != '[]'
             && needs.test.result != 'failure' && needs.test.result != 'cancelled'
@@ -145,34 +127,26 @@ jobs:
             - name: Build${{ github.event_name != 'pull_request' && ' & push' || '' }} ${{ matrix.image_name }}
               run: |
                   set -euo pipefail
-                  # The compose image: tag is ${IMAGE_TAG:-<pinned deploy version>}. Builds
-                  # must tag :latest, not the pinned deploy version, so set IMAGE_TAG=latest
-                  # — bake then resolves image: to :latest for every service.
+                  # Override deployment pins when publishing build tags.
                   export IMAGE_TAG=latest
                   repo="${REGISTRY}/${REGISTRY_NAMESPACE}/${{ matrix.image_name }}"
-                  # bake resolves relative context/dockerfile from CWD, so run it from
-                  # the compose file's directory (compose-relative paths then resolve).
+                  # Bake resolves paths relative to the working directory.
                   cd "$(dirname "${{ matrix.compose_file }}")"
                   compose="$(basename "${{ matrix.compose_file }}")"
-                  # --allow fs.read: some units (devbox consumers) build from a context
-                  # outside the compose dir (../../../images/devbox), which bake gates.
+                  # Some build contexts are outside their Compose directory.
                   args=(buildx bake -f "$compose" "${{ matrix.service }}" --allow "fs.read=*"
                         --set "${{ matrix.service }}.cache-from=type=gha,scope=${{ matrix.image_name }}"
                         --set "${{ matrix.service }}.cache-to=type=gha,mode=max,scope=${{ matrix.image_name }}")
                   if [ "${{ github.event_name }}" = "pull_request" ]; then
-                      # Gate only — build, don't push.
                       args+=(--set "${{ matrix.service }}.output=type=cacheonly")
                       docker "${args[@]}"
                   else
-                      # Push :latest, then add the immutable :sha as a server-side retag.
                       args+=(--push)
                       docker "${args[@]}"
                       docker buildx imagetools create "${repo}:latest" --tag "${repo}:${GITHUB_SHA}"
                   fi
 
-    # Always-run required check: green when nothing built, red if any build failed.
-    # This (not the matrix) is what branch protection should require — a path-filtered
-    # matrix that is empty for an unrelated PR would otherwise never report.
+    # Branch protection requires this gate even when the build matrix is empty.
     gate:
         name: Build gate
         needs: [detect, build]

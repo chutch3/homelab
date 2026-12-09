@@ -1,10 +1,3 @@
-"""Tests for the app test-suite runner (the `ci test` logic).
-
-Selection and tier resolution are pure. :class:`AppSuites` is driven through
-fakes, so these assert on the argv it *would* have run rather than running
-pytest or npm.
-"""
-
 from __future__ import annotations
 
 import json
@@ -52,7 +45,6 @@ def test_js_script_for_tier():
 
 
 class TestAppSuitesDiscovery:
-    """`AppSuites` — which projects it finds, and which it refuses to."""
 
     @pytest.fixture
     def subject(self, container):
@@ -90,7 +82,6 @@ class TestAppSuitesDiscovery:
 
 
 class TestAppSuitesPythonRuns:
-    """`AppSuites.run_python` — what it invokes, and what it reports."""
 
     PROJECT = "stacks/apps/warden/app"
 
@@ -130,7 +121,6 @@ class TestAppSuitesPythonRuns:
 
 
 class TestAppSuitesJsRuns:
-    """`AppSuites.run_js` — npm ci then the tier's script, and the failure paths."""
 
     PROJECT = "stacks/apps/fiber/ui"
 
@@ -163,7 +153,6 @@ class TestAppSuitesJsRuns:
 
 
 class TestSuiteRunner:
-    """`SuiteRunner` — the whole `ci test` decision, moved out of the CLI handler."""
 
     PY = "stacks/apps/warden/app"
     BUILDABLE = (
@@ -216,7 +205,6 @@ class TestSuiteRunner:
     ):
         filesystem.files["stacks/apps/warden/docker-compose.yml"] = self.BUILDABLE
         runner = container.suite_runner()
-        # main.py is under the warden build context, which the watch glob covers.
         assert runner.affected_projects([self.PY], ["stacks/apps/warden/app/main.py"]) == [self.PY]
 
     def test_a_project_that_builds_no_image_is_still_reached_by_a_path_edit(self, subject):
@@ -243,12 +231,6 @@ class TestSuiteRunner:
     def test_a_python_project_with_a_test_compose_runs_its_suite_inside_it(
         self, container, filesystem, commands
     ):
-        """The suite runs in the project's own image, against the binaries it ships.
-
-        fiber shells out to mariadb-dump, mydumper and pg_dump. Installed on the
-        runner they drift from the image's (and break when the runner's OS moves);
-        run inside the `tests` service of its compose.test.yml they are the image's.
-        """
         fiber = "stacks/apps/fiber/app"
         filesystem.files[f"{fiber}/pyproject.toml"] = "[project]\n"
         filesystem.files[f"{fiber}/compose.test.yml"] = "services: {}\n"
@@ -263,9 +245,6 @@ class TestSuiteRunner:
     def test_e2e_stays_on_the_host_even_with_a_test_compose(
         self, container, filesystem, commands
     ):
-        """e2e already drives the real image through docker compose, bind-mounting
-        files beside the test; from inside a container those paths would resolve
-        on the host daemon, not here."""
         fiber = "stacks/apps/fiber/app"
         filesystem.files[f"{fiber}/pyproject.toml"] = "[project]\n"
         filesystem.files[f"{fiber}/compose.test.yml"] = "services: {}\n"
