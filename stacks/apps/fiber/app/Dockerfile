@@ -1,8 +1,8 @@
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm AS base
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-# Postgres client majors 14/15/16 for version-matched pg_dump (see spec §18)
+# Match pg_dump's major version to the source database.
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
@@ -16,6 +16,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 
 WORKDIR /app
 COPY app/pyproject.toml app/uv.lock ./
+
+FROM base AS test
+RUN uv sync --no-install-project
+COPY app/fiber /app/fiber
+COPY app/tests /app/tests
+
+# Keep production last: it is the default build target.
+FROM base AS production
 RUN uv sync --no-dev --no-install-project
 COPY app/fiber /app/fiber
 RUN mkdir -p /backups /state

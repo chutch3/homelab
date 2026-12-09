@@ -1,4 +1,3 @@
-# ansible/roles/tailscale/tasks/install.yml
 ---
 - name: Ensure keyrings directory exists
   file:
@@ -7,10 +6,10 @@
       mode: "0755"
 
 - name: Add Tailscale GPG key
-  apt_key:
-      url: "https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_facts['distribution_release'] }}.gpg"
-      state: present
-      keyring: /etc/apt/keyrings/tailscale.gpg
+  get_url:
+      url: "https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
+      dest: /etc/apt/keyrings/tailscale.gpg
+      mode: "0644"
 
 - name: Add Tailscale apt repository
   apt_repository:

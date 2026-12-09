@@ -1,0 +1,12 @@
+services:
+    tests:
+        build:
+            context: ..
+            dockerfile: app/Dockerfile
+            target: test
+        # Reach Testcontainers' published ports through the host's loopback interface.
+        network_mode: host
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock
+        environment:
+            TESTCONTAINERS_HOST_OVERRIDE: localhost
