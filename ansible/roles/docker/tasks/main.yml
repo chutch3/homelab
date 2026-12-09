@@ -56,17 +56,28 @@
 
 - name: Resolve pinned Docker package version string
   when: docker_version | default('') != ''
+  vars:
+    docker_matching_versions: "{{ docker_madison.stdout_lines
+      | map('regex_search', '5:' + (docker_version | regex_escape) + '-[^\\s|]+')
+      | select('string') | list }}"
   block:
     - name: Find exact apt package version for docker-ce={{ docker_version }}
       command: apt-cache madison docker-ce
       register: docker_madison
       changed_when: false
 
+    - name: Verify the pinned Docker version is available
+      ansible.builtin.assert:
+        that: docker_matching_versions | length > 0
+        fail_msg: >-
+          Docker {{ docker_version }} is unavailable in the configured APT repositories
+          for {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}
+          ({{ ansible_facts['distribution_release'] }}).
+          Choose a compatible Docker version or OS release.
+
     - name: Set docker package version suffix
       set_fact:
-        docker_pkg_version: "{{ docker_madison.stdout_lines
-          | map('regex_search', '5:' + docker_version + '[^\\s|]*')
-          | select('string') | first }}"
+        docker_pkg_version: "{{ docker_matching_versions | first }}"
 
 - name: Install Docker packages (pinned version)
   apt:
