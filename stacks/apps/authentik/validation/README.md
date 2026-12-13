@@ -42,7 +42,7 @@ The override needs working SSH and Docker access. Existing Docker contexts are i
 | Suite | Purpose | Docker? |
 | --- | --- | --- |
 | [Unit](tests/unit/test_blueprints.py) | Repository safeguards: allowed configuration, credentials, and group privileges. | No |
-| [Integration](tests/integration/) | Run the Bash copy script; check Compose routes and domain settings. | No |
+| [Integration](tests/integration/) | Run the copy script, check routes and domain settings, and compare [test image versions](tests/e2e/environment/images.py) with Compose. | No |
 | [E2E](tests/e2e/test_forward_auth.py) | Import into real Authentik; verify providers, permissions, cookies, and login. | Yes |
 
 ## How the full test works

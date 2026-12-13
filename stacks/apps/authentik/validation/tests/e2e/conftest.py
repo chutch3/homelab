@@ -20,6 +20,7 @@ from testcontainers.core.network import Network
 import yaml
 
 from blueprint_yaml import load_blueprint, resolve_url
+from e2e.environment.images import OUTPOST_IMAGE, SERVER_IMAGE, TRAEFIK_IMAGE
 
 
 HERE = Path(__file__).resolve().parent
@@ -27,14 +28,10 @@ ENVIRONMENT = HERE / "environment"
 APP_ROOT = HERE.parents[2]
 BLUEPRINT = APP_ROOT / "blueprints/forward-auth-applications.yaml"
 RESOURCE_LABEL = "io.homelab.authentik-test"
-SERVER_IMAGE = "authentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
-OUTPOST_IMAGE = "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069d7e31c1139098e44f92eb7d63336c07f8"
-TRAEFIK_IMAGE = "traefik:v3.6.1"
 
 
 @pytest.fixture(scope="module")
 def docker_network():
-    check_image_versions()
     endpoint = os.environ.get("AUTHENTIK_TEST_DOCKER_HOST") or "unix:///var/run/docker.sock"
     # Testcontainers' resource reaper also reads DOCKER_HOST during construction.
     with pytest.MonkeyPatch.context() as environment:
@@ -240,19 +237,6 @@ def client(migration, browser, redactions):
 
     read("wait_for_outpost")
     return read
-
-
-def check_image_versions():
-    authentik = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())["services"]
-    proxy = yaml.safe_load((APP_ROOT.parents[1] / "reverse-proxy/docker-compose.yml").read_text())["services"]
-    assert image_tag(SERVER_IMAGE) == image_tag(authentik["server"]["image"])
-    assert image_tag(SERVER_IMAGE) == image_tag(authentik["worker"]["image"])
-    assert image_tag(OUTPOST_IMAGE) == image_tag(authentik["proxy"]["image"])
-    assert image_tag(TRAEFIK_IMAGE) == image_tag(proxy["traefik"]["image"])
-
-
-def image_tag(image):
-    return image.partition("@")[0].rsplit(":", 1)[1]
 
 
 def traefik_config():

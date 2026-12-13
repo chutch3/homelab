@@ -23,11 +23,6 @@ def provider_hosts():
 
 
 @pytest.fixture(scope="module")
-def authentik_compose():
-    return yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())
-
-
-@pytest.fixture(scope="module")
 def callback_labels(authentik_compose):
     return labels_for(authentik_compose["services"]["proxy"])
 
