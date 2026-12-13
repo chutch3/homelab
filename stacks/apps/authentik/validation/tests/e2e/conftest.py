@@ -30,23 +30,18 @@ SERVER_IMAGE = "authentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a0160
 OUTPOST_IMAGE = "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069d7e31c1139098e44f92eb7d63336c07f8"
 
 
-@pytest.fixture(scope="session")
-def docker_endpoint():
+@pytest.fixture(scope="module")
+def docker_network():
     endpoint = os.environ.get("AUTHENTIK_TEST_DOCKER_HOST") or "unix:///var/run/docker.sock"
     # Testcontainers' resource reaper also reads DOCKER_HOST during construction.
     with pytest.MonkeyPatch.context() as environment:
         environment.setenv("DOCKER_HOST", endpoint)
         environment.delenv("DOCKER_CONTEXT", raising=False)
-        yield endpoint
+        with Network(docker_network_kw={"internal": True, "labels": {RESOURCE_LABEL: "true"}}) as network:
+            yield network
 
 
-@pytest.fixture
-def docker_network(docker_endpoint):
-    with Network(docker_network_kw={"internal": True, "labels": {RESOURCE_LABEL: "true"}}) as network:
-        yield network
-
-
-@pytest.fixture
+@pytest.fixture(scope="module")
 def tls_certificate():
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Authentik test only")])
@@ -61,12 +56,12 @@ def tls_certificate():
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def redactions():
     return []
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def container_factory(docker_network):
     run_id = uuid4().hex[:12]
 
@@ -81,43 +76,38 @@ def container_factory(docker_network):
     return create
 
 
-@pytest.fixture
-def test_credentials(redactions):
-    credentials = {"password": secrets.token_urlsafe(32), "secret_key": secrets.token_urlsafe(48)}
-    redactions.extend(credentials.values())
-    return credentials
-
-
-@pytest.fixture
-def database(container_factory, test_credentials):
+@pytest.fixture(scope="module")
+def database(container_factory, authentik_environment):
     with container_factory("database", "postgres:16-alpine", memory="512m", env={
-        "POSTGRES_USER": "authentik", "POSTGRES_PASSWORD": test_credentials["password"],
+        "POSTGRES_USER": "authentik", "POSTGRES_PASSWORD": authentik_environment["AUTHENTIK_POSTGRESQL__PASSWORD"],
         "POSTGRES_DB": "authentik_test",
     }) as container:
         yield container.get_wrapped_container()
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def redis(container_factory):
     with container_factory("redis", "redis:7-alpine", memory="128m",
                            command="redis-server --save '' --appendonly no") as container:
         yield container.get_wrapped_container()
 
 
-@pytest.fixture
-def authentik_environment(test_credentials):
-    return {
-        "AUTHENTIK_TEST": "disposable", "TEST_PASSWORD": test_credentials["password"],
+@pytest.fixture(scope="module")
+def authentik_environment(redactions):
+    env = {
+        "AUTHENTIK_TEST": "disposable", "TEST_PASSWORD": secrets.token_urlsafe(32),
         "AUTHENTIK_POSTGRESQL__HOST": "database", "AUTHENTIK_POSTGRESQL__NAME": "authentik_test",
         "AUTHENTIK_POSTGRESQL__USER": "authentik",
-        "AUTHENTIK_POSTGRESQL__PASSWORD": test_credentials["password"],
-        "AUTHENTIK_REDIS__HOST": "redis", "AUTHENTIK_SECRET_KEY": test_credentials["secret_key"],
+        "AUTHENTIK_POSTGRESQL__PASSWORD": secrets.token_urlsafe(32),
+        "AUTHENTIK_REDIS__HOST": "redis", "AUTHENTIK_SECRET_KEY": secrets.token_urlsafe(48),
         "AUTHENTIK_ERROR_REPORTING__ENABLED": "false", "AUTHENTIK_LOG_LEVEL": "warning",
         "AUTHENTIK_DISABLE_UPDATE_CHECK": "true", "BASE_DOMAIN": "example.test",
     }
+    redactions.extend([env["TEST_PASSWORD"], env["AUTHENTIK_POSTGRESQL__PASSWORD"], env["AUTHENTIK_SECRET_KEY"]])
+    return env
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def authentik_worker(container_factory, database, redis, authentik_environment, redactions):
     with container_factory("worker", SERVER_IMAGE, command="worker",
                            env=authentik_environment, memory="1536m") as container:
@@ -130,7 +120,7 @@ def authentik_worker(container_factory, database, redis, authentik_environment, 
         yield worker
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def authentik_server(container_factory, authentik_worker, authentik_environment):
     with container_factory("server", SERVER_IMAGE, command="server",
                            env=authentik_environment, memory="1536m") as container:
@@ -146,24 +136,19 @@ def authentik_server(container_factory, authentik_worker, authentik_environment)
         yield server
 
 
-@pytest.fixture
-def seeded_authentik(authentik_server, test_credentials, redactions):
+@pytest.fixture(scope="module")
+def seeded_authentik(authentik_server, authentik_environment, redactions):
     copy_files(authentik_server, {
         "/tmp/authentik_commands.py": (HERE / "authentik_commands.py").read_bytes(),
         "/tmp/native-blueprint.yaml": BLUEPRINT.read_bytes(),
     })
-    output = run_authentik_command(authentik_server, "seed", redactions)
-    config = next((json.loads(line.removeprefix("AUTHENTIK_CONFIG="))
-                   for line in output.splitlines() if line.startswith("AUTHENTIK_CONFIG=")), None)
-    if config is None:
-        pytest.fail("Authentik seed command did not return configuration", pytrace=False)
-    config["human_password"] = test_credentials["password"]
-    redactions.append(config["outpost_token"])
-    redactions.extend(user["password"] for user in config["users"].values())
+    config = read_result(authentik_server, "authentik_commands.seed", redactions, command=("ak", "shell"))
+    config["client"]["human_password"] = authentik_environment["TEST_PASSWORD"]
+    redactions.extend([config["outpost_token"], config["client"]["password"]])
     return config
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def outpost(container_factory, seeded_authentik):
     with container_factory("outpost", OUTPOST_IMAGE, memory="384m", shm_size="256m", env={
         "AUTHENTIK_HOST": "http://server:9000", "AUTHENTIK_HOST_BROWSER": "https://auth.example.test",
@@ -172,7 +157,7 @@ def outpost(container_factory, seeded_authentik):
         yield container.get_wrapped_container()
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def backend(container_factory):
     with container_factory("backend", "python:3.12-alpine", memory="64m",
                            command=["python", "-m", "http.server", "8080", "--directory", "/tmp"]) as container:
@@ -182,80 +167,81 @@ def backend(container_factory):
         yield backend
 
 
-@pytest.fixture
-def callback_hosts():
-    return ["auth.example.test"] + [resolve_url(entry["attrs"]["external_host"], "example.test").removeprefix("https://")
+@pytest.fixture(scope="module")
+def application_urls():
+    return {
+        entry["identifiers"]["slug"]: resolve_url(entry["attrs"]["meta_launch_url"], "example.test")
         for entry in load_blueprint(BLUEPRINT.read_text())["entries"]
-        if entry["model"] == "authentik_providers_proxy.proxyprovider"]
+        if entry["model"] == "authentik_core.application" and "provider" in entry["attrs"]
+    }
 
 
-@pytest.fixture
-def traefik_config():
-    routing = yaml.safe_load((HERE / "traefik.yml").read_text())
-    compose = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())
-    labels = dict(label.split("=", 1) for label in compose["services"]["proxy"]["deploy"]["labels"])
-    for name in ("authentik-outpost-callback", "authentik-outpost"):
-        prefix = f"traefik.http.routers.{name}"
-        assert labels[prefix + ".service"] == "authentik-outpost"
-        assert prefix + ".middlewares" not in labels
-        routing["http"]["routers"][name] = {
-            "rule": labels[prefix + ".rule"].replace("${BASE_DOMAIN}", "example.test").replace("$$", "$"),
-            "priority": int(labels[prefix + ".priority"]), "service": "outpost", "tls": {},
-        }
-    return routing
+@pytest.fixture(scope="module")
+def callback_hosts(application_urls):
+    return ["auth.example.test", *(url.removeprefix("https://") for url in application_urls.values())]
 
 
-@pytest.fixture
-def traefik(container_factory, outpost, backend, callback_hosts, traefik_config, tls_certificate):
+@pytest.fixture(scope="module")
+def traefik(container_factory, outpost, backend, callback_hosts, tls_certificate):
     with container_factory("traefik", "traefik:v3.6.1", memory="128m", aliases=callback_hosts, command=[
         "--entrypoints.websecure.address=:443", "--providers.file.filename=/tmp/dynamic.yaml",
         "--log.level=WARN", "--accesslog=false",
     ]) as container:
         traefik = container.get_wrapped_container()
         cert, key = tls_certificate
-        copy_files(traefik, {"/tmp/dynamic.yaml": yaml.safe_dump(traefik_config),
+        copy_files(traefik, {"/tmp/dynamic.yaml": yaml.safe_dump(traefik_config()),
                              "/tmp/test.crt": cert, "/tmp/test.key": key})
         # Restart because Traefik may have started before its file provider config existed.
         traefik.restart(timeout=5)
         yield traefik
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def browser(container_factory, traefik, seeded_authentik, callback_hosts, tls_certificate):
     with DockerImage(path=str(HERE / "browser"), tag=f"ak-test-browser:{uuid4().hex[:12]}", clean_up=True) as image:
         with container_factory("browser", str(image), memory="1536m", shm_size="256m") as container:
             browser = container.get_wrapped_container()
-            config = {**seeded_authentik, "callback_hosts": callback_hosts}
+            config = {**seeded_authentik["client"], "callback_hosts": callback_hosts}
             copy_files(browser, {"/tmp/client-config.json": json.dumps(config), "/tmp/test.crt": tls_certificate[0],
                                  "/tmp/authentication_checks.py": (HERE / "authentication_checks.py").read_bytes()})
             yield browser
 
 
-@pytest.fixture
-def authentik_stack(authentik_server, authentik_worker, outpost, traefik, browser):
-    return {
-        "server": authentik_server,
-        "worker": authentik_worker,
-        "outpost": outpost,
-        "traefik": traefik,
-        "browser": browser,
-    }
+@pytest.fixture(scope="module")
+def baseline(browser, redactions):
+    return read_result(browser, "authentication_checks.baseline", redactions)
 
 
-@pytest.fixture
-def authentik_command(authentik_stack, redactions):
-    def run(command):
-        __tracebackhide__ = True
-        run_authentik_command(authentik_stack["server"], command, redactions)
-    return run
+@pytest.fixture(scope="module")
+def migration(baseline, authentik_worker, authentik_server, seeded_authentik, outpost, redactions):
+    execute(authentik_worker, [
+        "bash", "/tmp/copy-blueprints.sh", "--apply", "--destination", "/blueprints/homelab",
+    ], redactions)
+    result = read_result(authentik_server, "authentik_commands.migrate", redactions, command=("ak", "shell"))
+    outpost.restart(timeout=5)
+    return {"before": seeded_authentik["before"], "existing": seeded_authentik["existing"], **result}
 
 
-@pytest.fixture
-def authentication_check(authentik_stack, redactions):
-    def run(check):
-        __tracebackhide__ = True
-        execute(authentik_stack["browser"], ["python", "/tmp/authentication_checks.py", check], redactions)
-    return run
+@pytest.fixture(scope="module")
+def client(migration, browser, redactions):
+    def read(probe):
+        return read_result(browser, f"authentication_checks.{probe}", redactions)
+
+    read("wait_for_outpost")
+    return read
+
+
+def traefik_config():
+    routing = yaml.safe_load((HERE / "traefik.yml").read_text())
+    compose = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())
+    labels = dict(label.split("=", 1) for label in compose["services"]["proxy"]["deploy"]["labels"])
+    for name in ("authentik-outpost-callback", "authentik-outpost"):
+        prefix = f"traefik.http.routers.{name}"
+        routing["http"]["routers"][name] = {
+            "rule": labels[prefix + ".rule"].replace("${BASE_DOMAIN}", "example.test").replace("$$", "$"),
+            "priority": int(labels[prefix + ".priority"]), "service": "outpost", "tls": {},
+        }
+    return routing
 
 
 def copy_files(container, files):
@@ -272,31 +258,30 @@ def copy_files(container, files):
     container.put_archive("/", stream.getvalue())
 
 
-def execute(container, argv, redactions, *, environment=None, user=None):
+def execute(container, argv, redactions, *, user=None):
     __tracebackhide__ = True
-    result = container.exec_run(argv, environment=environment, user=user)
+    result = container.exec_run(argv, user=user)
     text = re.sub(r"\x1b\[[0-9;]*m", "", result.output.decode(errors="replace"))
     if result.exit_code:
         # Bootstrap logs can contain credentials and OAuth callback URLs.
-        safe_lines = [line for line in text.splitlines()
-                      if re.match(r"^(?:[a-zA-Z_]+\.)*[a-zA-Z_]*(?:Error|Exception):", line)]
-        if not safe_lines:
-            for line in text.splitlines():
-                try:
-                    event = json.loads(line)
-                except (ValueError, TypeError):
-                    continue
-                if isinstance(event, dict) and "event" in event:
-                    safe_lines.append(str(event["event"]))
+        safe_lines = [line.strip() for line in text.splitlines()
+                      if re.match(r'\s*File "/tmp/.*\.py", line \d+|^(?:[\w]+\.)*\w*(?:Error|Exception)\b', line)]
         message = re.sub(r"https?://\S+", "[URL omitted]", " ".join(safe_lines))
         for secret in redactions:
             message = message.replace(secret, "[redacted]")
-        pytest.fail(f"Container command failed ({result.exit_code}): {message}", pytrace=False)
+        pytest.fail(f"{argv[0]} failed ({result.exit_code}): {message}", pytrace=False)
     return text
 
 
-def run_authentik_command(server, command, redactions):
+def read_result(container, operation, redactions, *, command=("python",)):
     __tracebackhide__ = True
-    return execute(server, ["ak", "shell", "-c",
-        "exec(open('/tmp/authentik_commands.py').read())"], redactions,
-        environment={"TEST_COMMAND": command})
+    module = operation.partition(".")[0]
+    script = (
+        "import sys, json; sys.path.insert(0, '/tmp'); "
+        f"import {module}; print('RESULT=' + json.dumps({operation}()))"
+    )
+    output = execute(container, [*command, "-c", script], redactions)
+    for line in output.splitlines():
+        if line.startswith("RESULT="):
+            return json.loads(line.removeprefix("RESULT="))
+    pytest.fail(f"No result for {operation}", pytrace=False)

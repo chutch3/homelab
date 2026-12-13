@@ -13,10 +13,16 @@ Run these commands from the repository root with `uv` installed.
 uv run ci test stacks/apps/authentik/validation
 ```
 
-**Full migration test — Docker needed, roughly 3–4 minutes:**
+**Migration tests with Docker (roughly 3–4 minutes)**
 
 ```sh
 uv run ci test stacks/apps/authentik/validation --tier e2e
+```
+
+**Run just the TV session test**
+
+```sh
+uv run ci test stacks/apps/authentik/validation --tier e2e --python-opts="-k dashboard_session_is_host_scoped"
 ```
 
 Allow about 6 GiB of memory for the test containers. The fixture uses the local
@@ -49,9 +55,13 @@ flowchart LR
     D --> E["Clean up"]
 ```
 
-The test uses generated accounts on a private Docker network. It verifies that
-existing credentials and settings survive the migration. Provider modes are
-never mixed on one outpost.
+Pytest starts one private stack per module. Fixtures capture the original
+settings, apply the blueprint twice, then replace the domain provider with
+single-app providers in one operation. Each test can run on its own.
+
+The TV test exchanges a fresh token for a host-only cookie. It loads the page
+and its data using just that cookie and checks that another app still asks for
+login. Android WebView behavior and session renewal need a device check.
 
 Fixtures remove the test containers, network, and browser image, including after
 a failed check. Downloaded base images and build cache may remain.
