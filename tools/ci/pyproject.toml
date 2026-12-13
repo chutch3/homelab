@@ -3,14 +3,21 @@ name = "ci"
 version = "0.1.0"
 description = "Monorepo CI/build tooling: change detection and build helpers."
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6.0", "dependency-injector>=4.49"]
+dependencies = [
+    "PyYAML>=6.0",
+    "dependency-injector>=4.49",
+    "fsspec>=2026.9.0",
+]
 
 [project.scripts]
 # One CLI for the repo's build/test tooling: `ci affected`, `ci test`.
 ci = "ci.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0.0"]
+dev = [
+    "polyfactory>=3.5.0",
+    "pytest>=8.0.0",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -10,13 +10,13 @@ Run these commands from the repository root with `uv` installed.
 **Fast checks — no Docker needed:**
 
 ```sh
-uv run ci test authentik
+uv run ci test stacks/apps/authentik/validation
 ```
 
 **Full migration test — Docker needed, roughly 3–4 minutes:**
 
 ```sh
-uv run ci test authentik --tier e2e
+uv run ci test stacks/apps/authentik/validation --tier e2e
 ```
 
 Allow about 6 GiB of memory for the test containers. The fixture uses the local
@@ -26,7 +26,7 @@ Docker socket by default, including in GitHub Actions.
 
 ```sh
 export AUTHENTIK_TEST_DOCKER_HOST=ssh://user@docker-host.example.test
-uv run ci test authentik --tier e2e
+uv run ci test stacks/apps/authentik/validation --tier e2e
 ```
 
 The override needs working SSH and Docker access. Existing Docker contexts are ignored.

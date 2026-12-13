@@ -2,7 +2,7 @@
 
 The pure functions (``affected_units``, ``dedupe_by_image``, ``tooling_changed``)
 are exercised with hand-built ``Unit`` lists; :class:`UnitCatalog` reads through
-a fake filesystem, so discovery is asserted without writing any files.
+an in-memory filesystem, so discovery is asserted without writing any files.
 """
 
 from __future__ import annotations
@@ -10,15 +10,14 @@ from __future__ import annotations
 import textwrap
 
 import pytest
+from conftest import ROOT
 
 from ci.affected import (
     Unit,
-    UnitCatalog,
     affected_units,
     dedupe_by_image,
     tooling_changed,
 )
-from conftest import ROOT, FakeFileSystem
 
 
 def _unit(service, image, stack_dir, watch):
@@ -123,14 +122,14 @@ def test_tooling_change_flags_everything():
 
 
 class TestUnitCatalog:
-    """`UnitCatalog` — discovery, the build matrix and the image list, over a fake tree."""
+    """`UnitCatalog` — discovery, the build matrix and the image list, over an in-memory tree."""
 
     @pytest.fixture
     def subject(self, container):
         return container.catalog()
 
     def _seed(self, filesystem, path: str, compose: str) -> None:
-        filesystem.files[path] = textwrap.dedent(compose)
+        filesystem.pipe_file(f"{ROOT}/{path}", textwrap.dedent(compose).encode())
 
     def test_reads_build_and_defaults_watch_to_the_stack_dir(self, subject, filesystem):
         self._seed(filesystem, "stacks/apps/warden/docker-compose.yml", """
@@ -243,21 +242,3 @@ class TestUnitCatalog:
                 """)
         matrix = subject.matrix(["tools/ci/ci/affected.py"])
         assert sorted(e["image_name"] for e in matrix) == ["fiber", "warden"]
-
-
-class TestFakeFileSystemFidelity:
-    """The fake must glob the way the real one does, or every test above lies."""
-
-    def test_discovery_globs_agree_with_the_real_filesystem_on_this_repo(
-        self, repo_container, filesystem
-    ):
-        from ci.adapters import LocalFileSystem
-        from ci.affected import DISCOVERY_GLOBS
-        from conftest import REPO_ROOT
-
-        real = LocalFileSystem()
-        for pattern in DISCOVERY_GLOBS:
-            found = real.glob(REPO_ROOT, pattern)
-            rels = {p.relative_to(REPO_ROOT).as_posix() for p in found}
-            fake = FakeFileSystem({r: "" for r in rels}, root=REPO_ROOT)
-            assert {p.relative_to(REPO_ROOT).as_posix() for p in fake.glob(REPO_ROOT, pattern)} == rels

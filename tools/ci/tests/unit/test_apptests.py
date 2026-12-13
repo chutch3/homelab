@@ -1,165 +1,20 @@
 """Tests for the app test-suite runner (the `ci test` logic).
 
-Selection and tier resolution are pure. :class:`AppSuites` is driven through
-fakes, so these assert on the argv it *would* have run rather than running
-pytest or npm.
+:class:`SuiteRunner` runs real ``sh`` commands in ``tmp_path``.
 """
 
 from __future__ import annotations
 
-import json
+from pathlib import PurePosixPath
+from unittest.mock import create_autospec, patch
 
 import pytest
+from conftest import ROOT
+from factories import ProjectFactory, SuiteFactory
 
-from conftest import ROOT, argvs, responds
-
-from ci.adapters import CommandResult
-from ci.apptests import js_script_for_tier, select_projects, tiers_to_run
-
-PROJECTS = ["stacks/apps/warden/app", "stacks/apps/fiber/app", "stacks/apps/fiber/ui"]
-
-
-def test_select_by_bare_name_matches_path_segment():
-    assert select_projects(PROJECTS, "warden") == ["stacks/apps/warden/app"]
-
-
-def test_select_by_path_prefix():
-    assert select_projects(PROJECTS, "stacks/apps/fiber") == [
-        "stacks/apps/fiber/app",
-        "stacks/apps/fiber/ui",
-    ]
-
-
-def test_select_empty_selector_returns_all():
-    assert select_projects(PROJECTS, None) == PROJECTS
-    assert select_projects(PROJECTS, "") == PROJECTS
-
-
-def test_select_no_match_returns_empty():
-    assert select_projects(PROJECTS, "nope") == []
-
-
-def test_tiers_to_run():
-    assert tiers_to_run(None) == ["unit", "integration"]
-    assert tiers_to_run("e2e") == ["e2e"]
-    with pytest.raises(ValueError, match="unknown tier"):
-        tiers_to_run("smoke")
-
-
-def test_js_script_for_tier():
-    assert js_script_for_tier(None) == "test"
-    assert js_script_for_tier("unit") == "test:unit"
-
-
-class TestAppSuitesDiscovery:
-    """`AppSuites` — which projects it finds, and which it refuses to."""
-
-    @pytest.fixture
-    def subject(self, container):
-        return container.suites()
-
-    def test_finds_pyproject_dirs(self, subject, filesystem):
-        filesystem.files["stacks/apps/warden/app/pyproject.toml"] = "[project]\nname='warden'\n"
-        assert subject.python_projects() == ["stacks/apps/warden/app"]
-
-    def test_skips_pyproject_inside_a_venv(self, subject, filesystem):
-        filesystem.files["stacks/apps/warden/app/pyproject.toml"] = "[project]\n"
-        filesystem.files["stacks/apps/warden/app/.venv/lib/dep/pyproject.toml"] = "[project]\n"
-        assert subject.python_projects() == ["stacks/apps/warden/app"]
-
-    def test_finds_js_projects_declaring_a_test_script(self, subject, filesystem):
-        filesystem.files["stacks/apps/fiber/ui/package.json"] = json.dumps(
-            {"scripts": {"test": "vitest run"}}
-        )
-        assert subject.js_projects() == ["stacks/apps/fiber/ui"]
-
-    def test_skips_js_projects_without_a_test_script(self, subject, filesystem):
-        filesystem.files["stacks/apps/fiber/ui/package.json"] = json.dumps(
-            {"scripts": {"build": "vite build"}}
-        )
-        assert subject.js_projects() == []
-
-    def test_skips_package_json_inside_node_modules(self, subject, filesystem):
-        filesystem.files["stacks/apps/fiber/ui/package.json"] = json.dumps(
-            {"scripts": {"test": "vitest run"}}
-        )
-        filesystem.files["stacks/apps/fiber/ui/node_modules/dep/package.json"] = json.dumps(
-            {"scripts": {"test": "x"}}
-        )
-        assert subject.js_projects() == ["stacks/apps/fiber/ui"]
-
-
-class TestAppSuitesPythonRuns:
-    """`AppSuites.run_python` — what it invokes, and what it reports."""
-
-    PROJECT = "stacks/apps/warden/app"
-
-    @pytest.fixture
-    def subject(self, container, filesystem):
-        for tier in ("unit", "integration"):
-            filesystem.files[f"{self.PROJECT}/tests/{tier}/test_x.py"] = ""
-        return container.suites()
-
-    def test_existing_tiers_run_in_one_pytest_call_keeping_addopts(self, subject, commands):
-        rc, ran = subject.run_python([self.PROJECT], ["unit", "integration", "e2e"], gated=True)
-        assert (rc, ran) == (0, True)
-        assert argvs(commands) == [["uv", "run", "pytest", "tests/unit", "tests/integration"]]
-
-    def test_the_run_happens_in_the_project_directory(self, subject, commands):
-        subject.run_python([self.PROJECT], ["unit"])
-        assert commands.run.call_args_list[0].kwargs["cwd"].as_posix().endswith(self.PROJECT)
-
-    def test_an_ungated_run_clears_addopts(self, subject, commands):
-        subject.run_python([self.PROJECT], ["unit"], gated=False)
-        assert argvs(commands) == [["uv", "run", "pytest", "tests/unit", "-o", "addopts="]]
-
-    def test_a_project_with_no_matching_tier_runs_nothing(self, subject, commands):
-        rc, ran = subject.run_python([self.PROJECT], ["e2e"])
-        assert (rc, ran) == (0, False)
-        assert argvs(commands) == []
-
-    def test_a_failing_suite_sets_the_exit_code(self, container, filesystem, commands):
-        filesystem.files[f"{self.PROJECT}/tests/unit/test_x.py"] = ""
-        commands.run.side_effect = [CommandResult(1)]
-        rc, ran = container.suites().run_python([self.PROJECT], ["unit"])
-        assert (rc, ran) == (1, True)
-
-    def test_the_project_is_announced_before_it_runs(self, subject, caplog):
-        subject.run_python([self.PROJECT], ["unit"])
-        assert caplog.messages == [f"==> {self.PROJECT} : unit"]
-
-
-class TestAppSuitesJsRuns:
-    """`AppSuites.run_js` — npm ci then the tier's script, and the failure paths."""
-
-    PROJECT = "stacks/apps/fiber/ui"
-
-    @pytest.fixture
-    def subject(self, container, filesystem):
-        filesystem.files[f"{self.PROJECT}/package.json"] = json.dumps(
-            {"scripts": {"test": "vitest run", "test:unit": "vitest run unit"}}
-        )
-        return container.suites()
-
-    def test_installs_then_runs_the_default_script(self, subject, commands):
-        rc, ran = subject.run_js([self.PROJECT], None)
-        assert (rc, ran) == (0, True)
-        assert argvs(commands) == [["npm", "ci"], ["npm", "run", "test"]]
-
-    def test_an_explicit_tier_runs_its_own_script(self, subject, commands):
-        subject.run_js([self.PROJECT], "unit")
-        assert argvs(commands)[-1] == ["npm", "run", "test:unit"]
-
-    def test_a_tier_the_project_does_not_declare_is_skipped(self, subject, commands):
-        rc, ran = subject.run_js([self.PROJECT], "e2e")
-        assert (rc, ran) == (0, False)
-        assert argvs(commands) == []
-
-    def test_a_failed_install_skips_the_test_run(self, subject, commands):
-        commands.run.side_effect = [CommandResult(1)]
-        rc, ran = subject.run_js([self.PROJECT], None)
-        assert (rc, ran) == (1, True)
-        assert argvs(commands) == [["npm", "ci"]]
+from ci.models import SuiteKind, TestGroup, Tier
+from ci.testing.inventory import Inventory
+from ci.testing.language import PythonLanguage
 
 
 class TestSuiteRunner:
@@ -172,70 +27,146 @@ class TestSuiteRunner:
     )
 
     @pytest.fixture
-    def subject(self, container, filesystem):
-        filesystem.files[f"{self.PY}/pyproject.toml"] = "[project]\n"
-        filesystem.files[f"{self.PY}/tests/unit/test_x.py"] = ""
-        return container.suite_runner()
+    def mock_inventory(self):
+        return create_autospec(Inventory, instance=True)
 
-    def test_a_selector_narrows_to_that_project(self, subject, commands):
-        assert subject.run(selector="warden") == 0
-        assert argvs(commands) == [["uv", "run", "pytest", "tests/unit"]]
+    @pytest.fixture
+    def mock_python(self):
+        language = create_autospec(PythonLanguage, instance=True)
+        language.kind = SuiteKind.PYTHON
+        return language
 
-    def test_a_selector_matching_nothing_runs_nothing_and_says_so(
-        self, subject, commands, caplog
+    @pytest.fixture
+    def subject(self, container, mock_inventory, mock_python, tmp_path):
+        container.config.repo_root.from_value(str(tmp_path))
+        with container.override_providers(
+            inventory=mock_inventory,
+            languages=[mock_python],
+        ):
+            yield container.suite_runner()
+
+    @patch("ci.apptests.by_path", autospec=True)
+    @patch("ci.apptests.by_changes", autospec=True)
+    @patch("ci.apptests.by_tier", autospec=True)
+    def test_select_should_apply_each_filter_return_applicable_projects(
+        self,
+        mock_by_tier,
+        mock_by_changes,
+        mock_by_path,
+        subject,
+        mock_inventory,
     ):
-        assert subject.run(selector="nope") == 0
-        assert argvs(commands) == []
-        assert "No matching test suites." in caplog.text
+        expected_projects = [ProjectFactory.build()]
+        mock_inventory.projects.return_value = expected_projects
 
-    def test_an_explicit_tier_clears_the_coverage_gate(self, subject, commands):
-        subject.run(selector="warden", tier="unit")
-        assert argvs(commands) == [["uv", "run", "pytest", "tests/unit", "-o", "addopts="]]
+        mock_by_path.return_value = expected_projects
+        mock_by_changes.return_value = expected_projects
+        mock_by_tier.return_value = expected_projects
 
-    def test_changed_files_come_from_the_diff_against_the_base(
-        self, container, filesystem, commands
+        actual = subject.select(
+            path=PurePosixPath("stacks/apps"), since="HEAD", tier=Tier.UNIT
+        )
+        assert actual == expected_projects
+
+        mock_by_path.assert_called_once_with(
+            expected_projects, PurePosixPath("stacks/apps")
+        )
+        mock_by_changes.assert_called_once_with(expected_projects, "HEAD")
+        mock_by_tier.assert_called_once_with(expected_projects, Tier.UNIT)
+
+    def test_a_project_is_affected_when_the_diff_edits_a_file_inside_it(
+        self, subject, mock_inventory
     ):
-        responds(commands, CommandResult(0, "stacks/apps/warden/app/main.py\ndocs/x.md\n"))
-        changed = container.suite_runner().changed_files("origin/main")
-        assert changed == ["stacks/apps/warden/app/main.py", "docs/x.md"]
-        assert argvs(commands)[0] == [
-            "git", "-C", str(ROOT), "diff", "--name-only", "origin/main...HEAD"
+        warden = ProjectFactory.build(path=PurePosixPath(self.PY))
+        mock_inventory.projects.return_value = [warden]
+
+        assert subject.affected_projects([f"{self.PY}/main.py"]) == [warden]
+
+    def test_a_project_is_not_affected_by_an_unrelated_change(
+        self, subject, mock_inventory
+    ):
+        mock_inventory.projects.return_value = [
+            ProjectFactory.build(path=PurePosixPath(self.PY))
         ]
 
-    def test_a_project_is_affected_when_the_diff_edits_a_file_inside_it(self, subject):
-        assert subject.affected_projects([self.PY], [f"{self.PY}/main.py"]) == [self.PY]
+        assert subject.affected_projects(["docs/readme.md"]) == []
 
-    def test_a_project_is_not_affected_by_an_unrelated_change(self, subject):
-        assert subject.affected_projects([self.PY], ["docs/readme.md"]) == []
+    def test_a_prefix_that_is_not_a_directory_boundary_does_not_count(
+        self, subject, mock_inventory
+    ):
+        mock_inventory.projects.return_value = [
+            ProjectFactory.build(path=PurePosixPath("a/warden"))
+        ]
 
-    def test_a_prefix_that_is_not_a_directory_boundary_does_not_count(self, subject):
-        assert subject.affected_projects(["a/warden"], ["a/warden-other/x.py"]) == []
+        assert subject.affected_projects(["a/warden-other/x.py"]) == []
 
     def test_a_project_is_affected_through_the_build_context_it_sits_under(
-        self, container, filesystem
+        self, container, filesystem, mock_inventory
     ):
-        filesystem.files["stacks/apps/warden/docker-compose.yml"] = self.BUILDABLE
-        runner = container.suite_runner()
-        # main.py is under the warden build context, which the watch glob covers.
-        assert runner.affected_projects([self.PY], ["stacks/apps/warden/app/main.py"]) == [self.PY]
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/warden/docker-compose.yml", self.BUILDABLE.encode()
+        )
+        warden = ProjectFactory.build(path=PurePosixPath(self.PY))
+        mock_inventory.projects.return_value = [warden]
+        with container.override_providers(inventory=mock_inventory):
+            runner = container.suite_runner()
+        # The compose file sits outside the project but inside its build context,
+        # so only the context route can reach the project.
+        assert runner.affected_projects(["stacks/apps/warden/docker-compose.yml"]) == [
+            warden
+        ]
 
-    def test_a_project_that_builds_no_image_is_still_reached_by_a_path_edit(self, subject):
-        assert subject.affected_projects(["tools/ci"], ["tools/ci/ci/stackgraph.py"]) == ["tools/ci"]
-
-    def test_affected_mode_runs_only_the_changed_projects_suite(
-        self, container, filesystem, commands
+    def test_a_project_that_builds_no_image_is_still_reached_by_a_path_edit(
+        self, subject, mock_inventory
     ):
-        filesystem.files["stacks/apps/warden/docker-compose.yml"] = self.BUILDABLE
-        filesystem.files[f"{self.PY}/pyproject.toml"] = "[project]\n"
-        filesystem.files[f"{self.PY}/tests/unit/test_x.py"] = ""
-        filesystem.files["stacks/apps/fiber/app/pyproject.toml"] = "[project]\n"
-        filesystem.files["stacks/apps/fiber/app/tests/unit/test_y.py"] = ""
-        responds(commands, CommandResult(0, "stacks/apps/warden/app/main.py\n"))
-        container.suite_runner().run(affected=True)
-        assert argvs(commands)[1:] == [["uv", "run", "pytest", "tests/unit"]]
+        ci = ProjectFactory.build(path=PurePosixPath("tools/ci"))
+        mock_inventory.projects.return_value = [ci]
 
-    def test_a_failing_python_suite_sets_the_exit_code(self, container, filesystem, commands):
-        filesystem.files[f"{self.PY}/pyproject.toml"] = "[project]\n"
-        filesystem.files[f"{self.PY}/tests/unit/test_x.py"] = ""
-        responds(commands, CommandResult(1))
-        assert container.suite_runner().run(selector="warden") == 1
+        assert subject.affected_projects(["tools/ci/ci/stackgraph.py"]) == [ci]
+
+    def test_run_announces_and_runs_each_suites_commands_in_its_project_dir(
+        self, subject, mock_python, tmp_path, caplog
+    ):
+        project_dir = tmp_path / self.PY
+        project_dir.mkdir(parents=True)
+        suite = SuiteFactory.build(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit"))}),
+        )
+        project = ProjectFactory.build(
+            path=PurePosixPath(self.PY), suites=frozenset({suite})
+        )
+        mock_python.build_test_commands.return_value = [["sh", "-c", "pwd > ran.txt"]]
+        mock_python.describe.return_value = "unit"
+
+        result = subject.run([project], python_opts="-x", js_opts="", tier=Tier.UNIT)
+
+        assert result == 0
+        assert (project_dir / "ran.txt").read_text().strip() == str(project_dir)
+        mock_python.build_test_commands.assert_called_once_with(suite, "-x", Tier.UNIT)
+        assert caplog.messages == [f"==> {self.PY} : unit"]
+
+    def test_run_stops_a_suite_at_its_first_failed_command_and_returns_1(
+        self, subject, mock_python, tmp_path
+    ):
+        project_dir = tmp_path / self.PY
+        project_dir.mkdir(parents=True)
+        suite = SuiteFactory.build(kind=SuiteKind.PYTHON)
+        project = ProjectFactory.build(
+            path=PurePosixPath(self.PY), suites=frozenset({suite})
+        )
+        mock_python.build_test_commands.return_value = [
+            ["sh", "-c", "exit 3"],
+            ["sh", "-c", "touch ran.txt"],
+        ]
+
+        result = subject.run([project], python_opts="", js_opts="", tier=None)
+
+        assert result == 1
+        assert not (project_dir / "ran.txt").exists()
+
+    def test_run_reports_when_there_is_nothing_to_run(self, subject, caplog):
+        result = subject.run([], python_opts="", js_opts="", tier=None)
+
+        assert result == 0
+        assert caplog.messages == ["No matching test suites."]

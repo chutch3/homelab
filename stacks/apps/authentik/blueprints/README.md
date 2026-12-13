@@ -323,7 +323,7 @@ be assumed to revoke an established client session; test session termination too
 From the repo root:
 
 ```sh
-uv run ci test authentik
+uv run ci test stacks/apps/authentik/validation
 uv run yamllint stacks/apps/authentik/blueprints/forward-auth-applications.yaml
 uv run shellcheck stacks/apps/authentik/copy-blueprints.sh
 ```
