@@ -6,6 +6,7 @@ from pathlib import Path
 import time
 
 from django.conf import settings
+from django.db import transaction
 from django.test import RequestFactory
 
 from authentik.blueprints.models import BlueprintInstance
@@ -124,11 +125,6 @@ def migrate():
     result["existing_modes"] = dict(existing.values_list("slug", "policy_engine_mode"))
     result["guards"] = {app.slug: PolicyBinding.objects.filter(target=app, order=100).count() for app in existing}
 
-    invalid_text = text.replace("[slug, grafana]", "[slug, missing-native-app]")
-    count = Application.objects.count()
-    valid, _ = Importer.from_string(invalid_text).validate()
-    result["missing_rejected"] = not valid and Application.objects.count() == count
-
     outpost = Outpost.objects.get(name="Test Proxy")
     assert list(outpost.providers.values_list("pk", flat=True)) == [domain.pk], "Domain assignment changed"
     assert providers.exists() and not providers.exclude(mode="forward_single").exists(), "Unsafe provider mix"
@@ -136,6 +132,18 @@ def migrate():
     outpost.save()
     result["attached"] = list(outpost.providers.values_list("pk", flat=True))
     return result
+
+
+def validate_missing_application():
+    text = Path("/tmp/native-blueprint.yaml").read_text()
+    with transaction.atomic():
+        grafana = Application.objects.get(slug="grafana")
+        Application.objects.filter(pk=grafana.pk).update(slug="hidden-grafana")
+        valid, _ = Importer.from_string(text).validate()
+        placeholder = Application.objects.filter(slug="grafana").exists()
+        transaction.set_rollback(True)
+    Importer.from_string(text).validate(raise_validation_errors=True)
+    return {"valid": valid, "placeholder": placeholder}
 
 
 def wait_for_import():

@@ -29,10 +29,12 @@ BLUEPRINT = APP_ROOT / "blueprints/forward-auth-applications.yaml"
 RESOURCE_LABEL = "io.homelab.authentik-test"
 SERVER_IMAGE = "authentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
 OUTPOST_IMAGE = "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069d7e31c1139098e44f92eb7d63336c07f8"
+TRAEFIK_IMAGE = "traefik:v3.6.1"
 
 
 @pytest.fixture(scope="module")
 def docker_network():
+    check_image_versions()
     endpoint = os.environ.get("AUTHENTIK_TEST_DOCKER_HOST") or "unix:///var/run/docker.sock"
     # Testcontainers' resource reaper also reads DOCKER_HOST during construction.
     with pytest.MonkeyPatch.context() as environment:
@@ -149,6 +151,12 @@ def seeded_authentik(authentik_server, authentik_environment, redactions):
     return config
 
 
+@pytest.fixture
+def missing_application_validation(seeded_authentik, authentik_server, redactions):
+    return read_result(authentik_server, "authentik_setup.validate_missing_application",
+                       redactions, command=("ak", "shell"))
+
+
 @pytest.fixture(scope="module")
 def outpost(container_factory, seeded_authentik):
     with container_factory("outpost", OUTPOST_IMAGE, memory="384m", shm_size="256m", env={
@@ -184,7 +192,7 @@ def callback_hosts(application_urls):
 
 @pytest.fixture(scope="module")
 def traefik(container_factory, outpost, backend, callback_hosts, tls_certificate):
-    with container_factory("traefik", "traefik:v3.6.1", memory="128m", aliases=callback_hosts, command=[
+    with container_factory("traefik", TRAEFIK_IMAGE, memory="128m", aliases=callback_hosts, command=[
         "--entrypoints.websecure.address=:443", "--providers.file.filename=/tmp/dynamic.yaml",
         "--log.level=WARN", "--accesslog=false",
     ]) as container:
@@ -232,6 +240,19 @@ def client(migration, browser, redactions):
 
     read("wait_for_outpost")
     return read
+
+
+def check_image_versions():
+    authentik = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())["services"]
+    proxy = yaml.safe_load((APP_ROOT.parents[1] / "reverse-proxy/docker-compose.yml").read_text())["services"]
+    assert image_tag(SERVER_IMAGE) == image_tag(authentik["server"]["image"])
+    assert image_tag(SERVER_IMAGE) == image_tag(authentik["worker"]["image"])
+    assert image_tag(OUTPOST_IMAGE) == image_tag(authentik["proxy"]["image"])
+    assert image_tag(TRAEFIK_IMAGE) == image_tag(proxy["traefik"]["image"])
+
+
+def image_tag(image):
+    return image.partition("@")[0].rsplit(":", 1)[1]
 
 
 def traefik_config():

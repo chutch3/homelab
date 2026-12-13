@@ -6,6 +6,11 @@ def dashboard_access(client):
     return client("dashboard_access")
 
 
+def test_missing_application_rejects_import(missing_application_validation):
+    assert not missing_application_validation["valid"]
+    assert not missing_application_validation["placeholder"]
+
+
 def test_domain_cookie_before_migration(baseline):
     assert baseline["cookies"]
     for cookie in baseline["cookies"]:
@@ -29,10 +34,6 @@ def test_import_and_reapplication_preserve_existing_configuration(migration):
     assert migration["imported"]["settings"] == migration["before"]
     assert migration["reapplied"] == migration["imported"]
     assert migration["guards"] == dict.fromkeys(migration["existing"], 1)
-
-
-def test_missing_application_rejects_import(migration):
-    assert migration["missing_rejected"]
 
 
 def test_enrollment_restricts_dashboard_clients_on_existing_apps(migration):
