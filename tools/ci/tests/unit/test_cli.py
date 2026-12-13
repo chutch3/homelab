@@ -151,7 +151,7 @@ SELECTED_PROJECTS = [
             ["ci", "test"],
             call(path=None, since=None, tier=None),
             [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
-            id="changed-since-default-branch",
+            id="everything-when-no-path-is-given",
         ),
         pytest.param(
             ["ci", "test", "--since", "HEAD"],

@@ -124,8 +124,8 @@ class TestSuiteRunner:
 
         assert subject.affected_projects(["tools/ci/ci/stackgraph.py"]) == [ci]
 
-    def test_run_runs_each_suites_commands_in_its_project_dir(
-        self, subject, mock_python, tmp_path
+    def test_run_announces_and_runs_each_suites_commands_in_its_project_dir(
+        self, subject, mock_python, tmp_path, caplog
     ):
         project_dir = tmp_path / self.PY
         project_dir.mkdir(parents=True)
@@ -137,12 +137,14 @@ class TestSuiteRunner:
             path=PurePosixPath(self.PY), suites=frozenset({suite})
         )
         mock_python.build_test_commands.return_value = [["sh", "-c", "pwd > ran.txt"]]
+        mock_python.describe.return_value = "unit"
 
         result = subject.run([project], python_opts="-x", js_opts="", tier=Tier.UNIT)
 
         assert result == 0
         assert (project_dir / "ran.txt").read_text().strip() == str(project_dir)
         mock_python.build_test_commands.assert_called_once_with(suite, "-x", Tier.UNIT)
+        assert caplog.messages == [f"==> {self.PY} : unit"]
 
     def test_run_stops_a_suite_at_its_first_failed_command_and_returns_1(
         self, subject, mock_python, tmp_path

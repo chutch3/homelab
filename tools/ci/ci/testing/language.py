@@ -11,6 +11,8 @@ from ci.models import Suite, SuiteKind, TestGroup, Tier
 
 log = logging.getLogger(__name__)
 
+UNTIERED_LABEL = "all tests"
+
 
 class Language(ABC):
     """A test ecosystem that recognizes projects by their manifest file.
@@ -48,6 +50,17 @@ class Language(ABC):
         Returns:
             The argv of each command to run in the project directory. The
             runner stops at the first one that fails.
+        """
+
+    @abstractmethod
+    def describe(self, suite: Suite) -> str:
+        """Describe what running a suite will do, for the run's progress log.
+
+        Args:
+            suite: The suite about to run, already narrowed to the groups to run.
+
+        Returns:
+            A short label, e.g. its tiers or the script it runs.
         """
 
 
@@ -137,6 +150,19 @@ class PythonLanguage(Language):
         )
         return [[*inside, "uv", "run", "pytest", *paths, *partial, *shlex.split(opts)]]
 
+    def describe(self, suite: Suite) -> str:
+        """Name the suite's tiers, in the order they run.
+
+        Args:
+            suite: The Python suite about to run.
+
+        Returns:
+            The tiers joined by spaces, e.g. ``unit integration``, or
+            ``UNTIERED_LABEL`` for an untiered suite, which runs every test.
+        """
+        tiers = {group.tier for group in suite.groups}
+        return " ".join(tier.value for tier in Tier if tier in tiers) or UNTIERED_LABEL
+
 
 class JsLanguage(Language):
     """JS projects, whose suites are declared as ``package.json`` scripts.
@@ -200,9 +226,33 @@ class JsLanguage(Language):
             ``npm ci``, then one ``npm run`` per group: ``test`` for the
             untiered group, ``test:<tier>`` for the others.
         """
-        scripts = sorted(
+        extra = ["--", *shlex.split(opts)] if opts else []
+        return [
+            ["npm", "ci"],
+            *(["npm", "run", script, *extra] for script in self.npm_scripts(suite)),
+        ]
+
+    def describe(self, suite: Suite) -> str:
+        """Name the npm script the suite runs.
+
+        Args:
+            suite: The JS suite about to run.
+
+        Returns:
+            The ``npm run`` call, e.g. ``npm run test:unit``.
+        """
+        return " ".join(["npm", "run", *self.npm_scripts(suite)])
+
+    def npm_scripts(self, suite: Suite) -> list[str]:
+        """Name the npm script for each group: ``test`` untiered, ``test:<tier>`` otherwise.
+
+        Args:
+            suite: The JS suite to map.
+
+        Returns:
+            The script names, sorted.
+        """
+        return sorted(
             f"test:{group.tier.value}" if group.tier else "test"
             for group in suite.groups
         )
-        extra = ["--", *shlex.split(opts)] if opts else []
-        return [["npm", "ci"], *(["npm", "run", script, *extra] for script in scripts)]

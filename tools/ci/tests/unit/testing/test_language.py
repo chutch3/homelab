@@ -7,6 +7,7 @@ import pytest
 from conftest import ROOT
 
 from ci.models import Suite, SuiteKind, TestGroup, Tier
+from ci.testing.language import UNTIERED_LABEL
 
 
 class TestPythonLanguage:
@@ -200,6 +201,24 @@ class TestPythonLanguage:
             ["uv", "run", "pytest", "tests/e2e", "-o", "addopts=", "-x"]
         ]
 
+    def test_describe_names_the_suites_tiers_in_run_order(self, subject):
+        suite = Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration")),
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit")),
+                }
+            ),
+        )
+
+        assert subject.describe(suite) == "unit integration"
+
+    def test_describe_gives_an_untiered_suite_the_untiered_label(self, subject):
+        suite = Suite(kind=SuiteKind.PYTHON, groups=frozenset({TestGroup(None, None)}))
+
+        assert subject.describe(suite) == UNTIERED_LABEL
+
 
 class TestJsLanguage:
     @pytest.fixture
@@ -328,3 +347,15 @@ class TestJsLanguage:
         commands = subject.build_test_commands(suite, "", None)
 
         assert commands == [["npm", "ci"], ["npm", "run", "test"]]
+
+    @pytest.mark.parametrize(
+        "group,label",
+        [
+            pytest.param(TestGroup(None, None), "npm run test", id="default"),
+            pytest.param(TestGroup(Tier.UNIT, None), "npm run test:unit", id="a-tier"),
+        ],
+    )
+    def test_describe_names_the_script_it_runs(self, subject, group, label):
+        suite = Suite(kind=SuiteKind.JS, groups=frozenset({group}))
+
+        assert subject.describe(suite) == label
