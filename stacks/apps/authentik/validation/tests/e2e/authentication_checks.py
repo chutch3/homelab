@@ -76,17 +76,20 @@ def check_callback_routes():
     assert len(CONFIG["callback_hosts"]) == 23
 
 
-def check_dashboard_access():
-    jar = http.cookiejar.CookieJar()
-    client = opener(jar)
-    credential = CONFIG["users"]["display"]
-    token_response = fetch(client, AUTH + "/application/o/token/", data=urllib.parse.urlencode({
+def dashboard_token(credential):
+    token_response = fetch(opener(), AUTH + "/application/o/token/", data=urllib.parse.urlencode({
         "grant_type": "client_credentials", "client_id": CONFIG["build_client_id"],
         "username": credential["username"], "password": credential["password"],
         "scope": "openid profile email ak_proxy",
     }).encode())
     assert token_response.status == 200, f"Credential exchange: HTTP {token_response.status}"
-    access_token = json.load(token_response)["access_token"]
+    return json.load(token_response)["access_token"]
+
+
+def check_dashboard_access():
+    client = opener(http.cookiejar.CookieJar())
+    credential = CONFIG["users"]["display"]
+    access_token = dashboard_token(credential)
     deadline = time.monotonic() + 150
     while True:
         try:
@@ -101,6 +104,7 @@ def check_dashboard_access():
     repeated = fetch(client, BUILD + "/dashboard-data", headers={"Authorization": f"Bearer {access_token}"})
     assert repeated.status == 200, "Repeated bearer authentication failed"
     assert fetch(client, BUILD).status == 302, "A request without credentials was unexpectedly allowed"
+    check_dashboard_session(dashboard_token(credential))
     import base64
     basic = base64.b64encode(f"{credential['username']}:{credential['password']}".encode()).decode()
     allowed_basic = fetch(opener(), BUILD, headers={"Authorization": f"Basic {basic}"})
@@ -117,6 +121,27 @@ def check_dashboard_access():
     assert b"authenticated-test-backend" not in invalid.read()
     anonymous = fetch(opener(), BUILD)
     assert anonymous.status == 302
+
+
+def check_dashboard_session(access_token):
+    jar = http.cookiejar.CookieJar()
+    client = opener(jar)
+    response = fetch(client, BUILD + "/outpost.goauthentik.io/auth/traefik", headers={
+        "Authorization": f"Bearer {access_token}",
+        "X-Forwarded-Host": urllib.parse.urlsplit(BUILD).hostname,
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Uri": "/",
+        "X-Forwarded-Method": "GET",
+    })
+    assert response.status == 200, f"Session exchange: HTTP {response.status}"
+    sessions = [c for c in jar if c.name.startswith("authentik_proxy_")]
+    assert sessions, "Session exchange returned no proxy cookie"
+    assert all(c.secure and not c.domain_specified and c.path == "/" for c in sessions)
+    for path in ("/", "/dashboard-data"):
+        page = fetch(client, BUILD + path)
+        assert page.status == 200, f"Cookie-only request to {path}: HTTP {page.status}"
+        assert b"authenticated-test-backend" in page.read()
+    assert fetch(client, OTHER).status == 302, "Dashboard session reached another application"
 
 
 def check_human_login_and_sso():
