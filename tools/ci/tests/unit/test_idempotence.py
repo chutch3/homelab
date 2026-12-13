@@ -9,7 +9,6 @@ through a fake command runner, so both runs happen without ansible.
 from __future__ import annotations
 
 import pytest
-
 from conftest import argvs, responds
 
 from ci.adapters import CommandResult
@@ -90,38 +89,38 @@ class TestIdempotenceCheck:
     def subject(self, container):
         return container.idempotence()
 
-    def test_a_converged_second_run_passes(self, subject, commands, caplog):
-        responds(commands, CommandResult(0, CONVERGED), CommandResult(0, CONVERGED))
+    def test_a_converged_second_run_passes(self, subject, mock_command_runner, caplog):
+        responds(mock_command_runner, CommandResult(0, CONVERGED), CommandResult(0, CONVERGED))
         assert subject.verify(self.PLAYBOOK) == 0
         assert "✓ second run reported no change on 2 host(s)" in caplog.text
 
     def test_both_runs_stream_ansibles_own_output_through_untouched(
-        self, subject, commands, capsys
+        self, subject, mock_command_runner, capsys
     ):
-        responds(commands, CommandResult(0, CONVERGED, "warn\n"), CommandResult(0, CONVERGED))
+        responds(mock_command_runner, CommandResult(0, CONVERGED, "warn\n"), CommandResult(0, CONVERGED))
         subject.verify(self.PLAYBOOK)
         streams = capsys.readouterr()
         assert streams.out == CONVERGED + CONVERGED
         assert streams.err == "warn\n"
 
-    def test_the_playbook_runs_exactly_twice_with_the_same_argv(self, subject, commands):
-        responds(commands, CommandResult(0, CONVERGED), CommandResult(0, CONVERGED))
+    def test_the_playbook_runs_exactly_twice_with_the_same_argv(self, subject, mock_command_runner):
+        responds(mock_command_runner, CommandResult(0, CONVERGED), CommandResult(0, CONVERGED))
         subject.verify(self.PLAYBOOK, ["-i", "inventory/"])
         expected = ["ansible-playbook", self.PLAYBOOK, "-i", "inventory/"]
-        assert argvs(commands) == [expected, expected]
+        assert argvs(mock_command_runner) == [expected, expected]
 
-    def test_a_changed_second_run_fails_naming_the_host(self, subject, commands, caplog):
-        responds(commands, CommandResult(0, CONVERGED), CommandResult(0, DRIFTED))
+    def test_a_changed_second_run_fails_naming_the_host(self, subject, mock_command_runner, caplog):
+        responds(mock_command_runner, CommandResult(0, CONVERGED), CommandResult(0, DRIFTED))
         assert subject.verify(self.PLAYBOOK) == 1
         assert "manager-01: changed=3" in caplog.text
 
-    def test_a_failed_first_run_never_reaches_the_second(self, subject, commands, caplog):
-        responds(commands, CommandResult(2, "boom"))
+    def test_a_failed_first_run_never_reaches_the_second(self, subject, mock_command_runner, caplog):
+        responds(mock_command_runner, CommandResult(2, "boom"))
         assert subject.verify(self.PLAYBOOK) == 2
-        assert len(argvs(commands)) == 1
+        assert len(argvs(mock_command_runner)) == 1
         assert "nothing to compare" in caplog.text
 
-    def test_a_second_run_with_no_recap_is_a_failure_not_a_pass(self, subject, commands, caplog):
-        responds(commands, CommandResult(0, CONVERGED), CommandResult(0, "died early"))
+    def test_a_second_run_with_no_recap_is_a_failure_not_a_pass(self, subject, mock_command_runner, caplog):
+        responds(mock_command_runner, CommandResult(0, CONVERGED), CommandResult(0, "died early"))
         assert subject.verify(self.PLAYBOOK) == 1
         assert "did not complete" in caplog.text

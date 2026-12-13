@@ -1,26 +1,27 @@
-"""Tests for the stack dependency graph (`ci plan` / `ci check-deps`).
+"""Tests for the stack dependency graph (`ci plan`).
 
 The dangerous case is a false pass: an order that puts a stack before something
 it needs, or a declaration the tree does not actually satisfy. `resolve` and
 `cycle_members` are functions over plain mappings and are tested as such;
-everything that would read the tree goes through a fake filesystem.
+everything that would read the tree goes through an in-memory filesystem.
 """
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
-from dependency_injector import providers
+from conftest import ROOT
+from fsspec import AbstractFileSystem
 
 from ci.stackgraph import (
     Stack,
     StackTree,
     UnresolvedGraph,
-    check_dependencies,
     cycle_members,
     required_by,
     resolve,
 )
-from conftest import ROOT, FakeFileSystem
 
 ROUTED = {
     "reverse-proxy": [],
@@ -71,15 +72,6 @@ def test_resolve_fails_naming_a_target_that_does_not_exist():
         resolve(ROUTED, targets=["ghost-stack"])
 
 
-def test_resolve_drops_a_disabled_stack_and_the_edges_into_it():
-    assert resolve({"dns": [], "paperless": ["dns"]}, disabled=["dns"]) == ["paperless"]
-
-
-def test_resolve_drops_a_disabled_stack_even_when_it_is_the_target():
-    order = resolve({"dns": [], "paperless": ["dns"]}, targets=["dns", "paperless"], disabled=["dns"])
-    assert order == ["paperless"]
-
-
 def test_resolve_reports_a_cycle_naming_its_members_and_nothing_else():
     with pytest.raises(UnresolvedGraph) as exc:
         resolve(CYCLE)
@@ -109,11 +101,6 @@ def test_required_by_names_every_target_that_reaches_a_shared_dependency():
 
 def test_required_by_never_makes_a_target_its_own_dependency():
     assert "paperless" not in required_by(ROUTED, ["paperless"])
-
-
-def test_required_by_ignores_a_disabled_stack_and_the_edges_into_it():
-    graph = {"dns": [], "reverse-proxy": ["dns"], "paperless": ["reverse-proxy"]}
-    assert required_by(graph, ["paperless"], disabled=["dns"]) == {"reverse-proxy": ["paperless"]}
 
 
 def test_required_by_rejects_a_dangling_edge_exactly_as_resolve_does():
@@ -177,8 +164,9 @@ class TestStackTree:
     def subject(self, filesystem):
         return StackTree(filesystem, ROOT)
 
-    def _seed(self, filesystem: FakeFileSystem, **stacks: str) -> None:
-        filesystem.files.update(compose(**stacks))
+    def _seed(self, filesystem: AbstractFileSystem, **stacks: str) -> None:
+        for rel, text in compose(**stacks).items():
+            filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
 
     def test_reads_the_declared_requires(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED)
@@ -189,35 +177,32 @@ class TestStackTree:
         assert subject.stacks()["flaresolverr"].requires == ()
 
     def test_reads_both_stack_roots(self, subject, filesystem):
-        filesystem.files.update(
-            {
-                "stacks/monitoring/docker-compose.yml": DECLARED,
-                "stacks/apps/paperless/docker-compose.yml": DECLARED,
-            }
+        filesystem.pipe_file(f"{ROOT}/stacks/monitoring/docker-compose.yml", DECLARED.encode())
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/paperless/docker-compose.yml", DECLARED.encode()
         )
         assert set(subject.stacks()) == {"monitoring", "paperless"}
 
     def test_each_compose_file_is_read_exactly_once(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED, komga=DECLARED, kopia=DECLARED)
+        filesystem.read_text = Mock(wraps=filesystem.read_text)
         subject.stacks()
-        assert sorted(filesystem.reads) == sorted(set(filesystem.reads))
-        assert len(filesystem.reads) == 3
+        reads = [c.args[0] for c in filesystem.read_text.call_args_list]
+        assert sorted(reads) == sorted(set(reads))
+        assert len(reads) == 3
 
     def test_stacks_asking_again_does_not_re_read_the_tree(self, subject, filesystem):
         """Callers ask several questions of one tree; the disk is read for the first."""
         self._seed(filesystem, paperless=DECLARED, komga=DECLARED, kopia=DECLARED)
+        filesystem.read_text = Mock(wraps=filesystem.read_text)
         subject.stacks()
         subject.stacks()
         subject.stacks()
-        assert len(filesystem.reads) == 3
+        assert filesystem.read_text.call_count == 3
 
     def test_a_name_used_in_both_roots_fails_rather_than_shadowing(self, subject, filesystem):
-        filesystem.files.update(
-            {
-                "stacks/dns/docker-compose.yml": DECLARED,
-                "stacks/apps/dns/docker-compose.yml": DECLARED,
-            }
-        )
+        filesystem.pipe_file(f"{ROOT}/stacks/dns/docker-compose.yml", DECLARED.encode())
+        filesystem.pipe_file(f"{ROOT}/stacks/apps/dns/docker-compose.yml", DECLARED.encode())
         with pytest.raises(UnresolvedGraph, match="two stacks named dns"):
             subject.stacks()
 
@@ -242,14 +227,15 @@ class TestStackTree:
 
 
 class TestDependencyGraph:
-    """`DependencyGraph` — the graph over the tree, and the capability gates."""
+    """`DependencyGraph` — the graph over the tree."""
 
     @pytest.fixture
     def subject(self, container):
         return container.graph()
 
-    def _seed(self, filesystem: FakeFileSystem, **stacks: str) -> None:
-        filesystem.files.update(compose(**stacks))
+    def _seed(self, filesystem: AbstractFileSystem, **stacks: str) -> None:
+        for rel, text in compose(**stacks).items():
+            filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
 
     def test_edges_are_the_declarations(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED, **{"reverse-proxy": TRAEFIK_LABEL})
@@ -268,27 +254,6 @@ class TestDependencyGraph:
                    **{"reverse-proxy": "services: {}\n"})
         assert subject.resolve(["paperless"]) == ["reverse-proxy", "paperless"]
 
-    def test_no_gate_set_leaves_every_provider_enabled(self, subject, filesystem):
-        self._seed(filesystem, dns="services: {}\n")
-        assert subject.disabled() == set()
-        assert subject.resolve() == ["dns"]
-
-    @pytest.mark.parametrize("value", ["false", "FALSE", "no", "0", ""])
-    def test_a_falsey_gate_drops_its_provider_and_the_edges_into_it(
-        self, container, filesystem, value
-    ):
-        self._seed(filesystem, dns="services: {}\n",
-                   paperless="x-homelab:\n    requires: [dns]\nservices: {}\n")
-        container.env.override(providers.Object({"PRIMARY_DNS_MANAGED": value}))
-        subject = container.graph()
-        assert subject.disabled() == {"dns"}
-        assert subject.resolve() == ["paperless"]
-
-    def test_a_truthy_gate_keeps_its_provider(self, container, filesystem):
-        self._seed(filesystem, dns="services: {}\n")
-        container.env.override(providers.Object({"PRIMARY_DNS_MANAGED": "true"}))
-        assert container.graph().disabled() == set()
-
 
 class TestThisRepo:
     """The declarations in the tree itself, against the real filesystem."""
@@ -299,57 +264,10 @@ class TestThisRepo:
 
     def test_every_stack_in_the_tree_resolves_in_dependency_order(self, subject):
         order = subject.resolve()
-        assert len(order) == len(subject.stacks()) - len(subject.disabled())
+        assert len(order) == len(subject.stacks())
         for stack, requires in subject.edges().items():
-            if stack in subject.disabled():
-                continue
             for dependency in requires:
-                if dependency not in subject.disabled():
-                    assert order.index(dependency) < order.index(stack)
+                assert order.index(dependency) < order.index(stack)
 
     def test_every_dependency_the_tree_reveals_is_declared(self, subject):
         assert subject.undeclared() == {}
-
-
-def _tree(filesystem: FakeFileSystem, **stacks: str) -> None:
-    filesystem.files.update(compose(**stacks))
-
-
-def test_check_dependencies_passes_a_tree_that_resolves_and_declares_everything(
-    container, filesystem, caplog
-):
-    _tree(filesystem, paperless=DECLARED, **{"reverse-proxy": "services: {}\n"})
-    assert check_dependencies(container.graph()) == 0
-    assert "✓ 2 stacks resolve" in caplog.text
-
-
-def test_check_dependencies_names_the_stack_hiding_an_undeclared_dependency(
-    container, filesystem, caplog
-):
-    _tree(filesystem, komga=TRAEFIK_LABEL, **{"reverse-proxy": "services: {}\n"})
-    assert check_dependencies(container.graph()) == 1
-    assert "    komga: reverse-proxy" in caplog.text
-
-
-def test_check_dependencies_fails_on_an_unresolvable_graph_before_looking_for_gaps(
-    container, filesystem, caplog
-):
-    _tree(filesystem, gamarr="x-homelab:\n    requires: [romm]\nservices: {}\n")
-    assert check_dependencies(container.graph()) == 1
-    assert "gamarr requires romm" in caplog.text
-
-
-def test_check_dependencies_explains_the_shape_of_a_malformed_declaration(
-    container, filesystem, caplog
-):
-    _tree(filesystem, paperless="x-homelab:\n    requires: reverse-proxy\nservices: {}\n")
-    assert check_dependencies(container.graph()) == 1
-    assert "x-homelab.requires must be a list" in caplog.text
-
-
-def test_check_dependencies_reads_the_tree_once_however_many_questions_it_asks(
-    container, filesystem
-):
-    _tree(filesystem, paperless=DECLARED, **{"reverse-proxy": "services: {}\n"})
-    check_dependencies(container.graph())
-    assert len(filesystem.reads) == 2

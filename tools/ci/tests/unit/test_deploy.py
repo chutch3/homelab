@@ -8,14 +8,14 @@ the rows: the state each stack is already in, and why it is in the plan at all.
 from __future__ import annotations
 
 import json
+from unittest.mock import Mock
 
 import pytest
-
-from conftest import argvs, responds
+from conftest import ROOT, argvs, responds
 
 from ci.adapters import CommandResult
-from ci.cluster import StackState
 from ci.deploy import Action, Origin, PlanRow
+from ci.stackstate import StackState
 
 LABELS = 'services:\n    a:\n        deploy:\n            labels: [{}]\n'
 TRAEFIK = LABELS.format('"traefik.enable=true"')
@@ -33,20 +33,47 @@ TREE = {
 }
 
 
+def _stack_of(service: str, stacks: list[str]) -> str:
+    """The namespace label docker would have stamped on the service."""
+    owners = [s for s in stacks if service.startswith(f"{s}_")]
+    return max(owners, key=len) if owners else ""
+
+
+def _json_lines(objects) -> str:
+    """Docker's `--format '{{json .}}'`: one JSON object per line."""
+    return "".join(json.dumps(o) + "\n" for o in objects)
+
+
 class TestDeployPlanner:
     """`DeployPlanner` — the plan it builds, and the plan it prints."""
 
     @pytest.fixture
     def subject(self, container, filesystem):
-        filesystem.files.update(TREE)
+        for rel, text in TREE.items():
+            filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
         return container.planner()
 
     @pytest.fixture
-    def live(self, commands):
-        """Seed what the cluster reports: stack names, then `service<TAB>replicas`."""
+    def live(self, mock_command_runner):
+        """Seed what the cluster reports, written as `service<TAB>replicas` for brevity.
+
+        Rendered into the two JSON reads `ci.docker` makes, with each service
+        labelled for the stack whose name prefixes it.
+        """
 
         def _live(stacks: str = "", services: str = "") -> None:
-            responds(commands, CommandResult(0, stacks), CommandResult(0, services))
+            rows = [line.partition("\t") for line in services.splitlines() if line.strip()]
+            deployed = stacks.split()
+            responds(
+                mock_command_runner,
+                CommandResult(0, _json_lines(
+                    {"Name": name, "Replicas": replicas} for name, _, replicas in rows
+                )),
+                CommandResult(0, _json_lines(
+                    {"Name": name, "Stack": _stack_of(name, deployed), "Update": "none"}
+                    for name, _, _ in rows
+                )),
+            )
 
         return _live
 
@@ -93,9 +120,10 @@ class TestDeployPlanner:
         self, subject, live, filesystem
     ):
         """Order and attribution are two questions; the compose files answer both."""
+        filesystem.read_text = Mock(wraps=filesystem.read_text)
         live()
         subject.rows(["paperless"])
-        assert len(filesystem.reads) == len(TREE)
+        assert filesystem.read_text.call_count == len(TREE)
 
     # --- what each row will actually do -------------------------------------
 
@@ -179,33 +207,11 @@ class TestDeployPlanner:
         assert "3 stack(s), 3 to deploy — plan only, nothing deployed." in caplog.text
         assert "stack(s)" not in capsys.readouterr().out
 
-    def test_report_a_target_this_environment_switched_off_fails_rather_than_no_ops(
-        self, container, filesystem, env, live, capsys, caplog
-    ):
-        """Exiting 0 would tell a caller its stack was handled, not discarded."""
-        filesystem.files.update({**TREE, "stacks/dns/docker-compose.yml": PROXY})
-        env["PRIMARY_DNS_MANAGED"] = "false"
-        live()
-        assert container.planner().report(["dns"]) == 1
-        assert capsys.readouterr().out == ""
-        assert "dns" in caplog.text and "switched off" in caplog.text
-
-    def test_report_a_switched_off_target_alongside_a_live_one_still_fails(
-        self, container, filesystem, env, live, capsys, caplog
-    ):
-        """The plan is non-empty, so only naming the dropped target catches this."""
-        filesystem.files.update({**TREE, "stacks/dns/docker-compose.yml": PROXY})
-        env["PRIMARY_DNS_MANAGED"] = "false"
-        live()
-        assert container.planner().report(["dns", "paperless"]) == 1
-        assert capsys.readouterr().out == ""
-        assert "dns" in caplog.text and "paperless" not in caplog.text
-
     def test_report_a_whole_tree_plan_over_an_empty_repo_is_not_an_error(
         self, subject, filesystem, live, capsys
     ):
         """Nothing asked for and nothing found is empty, not wrong."""
-        filesystem.files.clear()
+        filesystem.rm(str(ROOT), recursive=True)
         live()
         assert subject.report(None) == 0
         assert capsys.readouterr().out == ""
@@ -226,32 +232,40 @@ class TestDeployPlanner:
         self, subject, filesystem, capsys
     ):
         """A parse of half a plan is worse than none, so stdout carries nothing."""
-        filesystem.files["stacks/apps/ghost/docker-compose.yml"] = (
-            "x-homelab:\n    requires: [nope]\nservices: {}\n"
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/ghost/docker-compose.yml",
+            b"x-homelab:\n    requires: [nope]\nservices: {}\n",
         )
         assert subject.report(None, as_json=True) == 1
         assert capsys.readouterr().out == ""
 
-    def test_report_only_ever_lists_the_cluster(self, subject, live, commands):
+    def test_report_only_ever_reads_the_cluster(self, subject, live, mock_command_runner):
+        """One listing, and the inspect only when there is something to inspect."""
         live()
         subject.report(None)
-        assert [argv[:3] for argv in argvs(commands)] == [
-            ["docker", "stack", "ls"],
+        assert [argv[:3] for argv in argvs(mock_command_runner)] == [["docker", "service", "ls"]]
+
+    def test_report_inspects_the_services_the_listing_named(self, subject, live, mock_command_runner):
+        live(stacks="reverse-proxy", services="reverse-proxy_traefik\t1/1\n")
+        subject.report(None)
+        assert [argv[:3] for argv in argvs(mock_command_runner)] == [
             ["docker", "service", "ls"],
+            ["docker", "service", "inspect"],
         ]
 
     def test_report_an_unresolvable_graph_exits_one_before_touching_the_cluster(
-        self, subject, filesystem, capsys, caplog, commands
+        self, subject, filesystem, capsys, caplog, mock_command_runner
     ):
-        filesystem.files["stacks/apps/ghost/docker-compose.yml"] = (
-            "x-homelab:\n    requires: [nope]\nservices: {}\n"
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/ghost/docker-compose.yml",
+            b"x-homelab:\n    requires: [nope]\nservices: {}\n",
         )
         assert subject.report(None) == 1
         assert capsys.readouterr().out == ""
         assert "ghost requires nope" in caplog.text
-        assert argvs(commands) == []
+        assert argvs(mock_command_runner) == []
 
-    def test_report_an_unreachable_cluster_exits_one_and_explains(self, subject, commands, caplog):
-        responds(commands, CommandResult(1, "", "Cannot connect to the Docker daemon"))
+    def test_report_an_unreachable_cluster_exits_one_and_explains(self, subject, mock_command_runner, caplog):
+        responds(mock_command_runner, CommandResult(1, "", "Cannot connect to the Docker daemon"))
         assert subject.report(None) == 1
         assert "Cannot connect to the Docker daemon" in caplog.text

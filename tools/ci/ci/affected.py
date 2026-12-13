@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from fsspec import AbstractFileSystem
 
-from ci.ports import FileSystem
 
 # Roots walked for buildable units — recursive, so the monitoring stack
 # (stacks/monitoring/docker-compose.yml) and any nested compose are covered.
@@ -122,7 +122,7 @@ def dedupe_by_image(units: list[Unit]) -> list[Unit]:
 class UnitCatalog:
     """Every buildable unit in the tree, and the build matrix for a change."""
 
-    def __init__(self, filesystem: FileSystem, repo_root: str | os.PathLike[str] = ".") -> None:
+    def __init__(self, filesystem: AbstractFileSystem, repo_root: str | os.PathLike[str] = ".") -> None:
         self._fs = filesystem
         self._root = Path(repo_root)
 
@@ -130,9 +130,10 @@ class UnitCatalog:
         """Parse every compose file under the discovery roots into :class:`Unit` objects."""
         units: list[Unit] = []
         for pattern in DISCOVERY_GLOBS:
-            for compose_path in self._fs.glob(self._root, pattern):
+            paths = sorted(Path(p) for p in self._fs.glob(f"{self._root}/{pattern}"))
+            for compose_path in paths:
                 try:
-                    data = yaml.safe_load(self._fs.read_text(compose_path)) or {}
+                    data = yaml.safe_load(self._fs.read_text(str(compose_path))) or {}
                 except yaml.YAMLError:
                     continue
                 units.extend(self._units_in(compose_path, data))

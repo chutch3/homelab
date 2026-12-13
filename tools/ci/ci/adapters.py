@@ -1,10 +1,3 @@
-"""The outer ring: the real implementations of :mod:`ci.ports`.
-
-Nothing here has logic worth testing — that is the point. Anything that needed
-a decision (merging .env with the process environment) lives in :mod:`ci.config`
-as a pure function instead.
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -26,20 +19,6 @@ class CommandResult:
         return self.returncode == 0
 
 
-class LocalFileSystem:
-    def glob(self, root: Path, pattern: str) -> list[Path]:
-        return sorted(root.glob(pattern))
-
-    def read_text(self, path: Path) -> str:
-        return path.read_text()
-
-    def exists(self, path: Path) -> bool:
-        return path.exists()
-
-    def is_dir(self, path: Path) -> bool:
-        return path.is_dir()
-
-
 class Subprocess:
     def run(
         self,
@@ -48,8 +27,12 @@ class Subprocess:
         capture: bool = False,
         check: bool = False,
     ) -> CommandResult:
-        completed = subprocess.run(argv, cwd=cwd, capture_output=capture, text=True, check=check)
-        return CommandResult(completed.returncode, completed.stdout or "", completed.stderr or "")
+        completed = subprocess.run(
+            argv, cwd=cwd, capture_output=capture, text=True, check=check
+        )
+        return CommandResult(
+            completed.returncode, completed.stdout or "", completed.stderr or ""
+        )
 
 
 class SystemClock:
