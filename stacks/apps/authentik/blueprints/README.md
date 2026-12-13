@@ -10,7 +10,7 @@ blueprint application, Traefik changes or outpost reassignment has occurred.
 Ansible roles and native OAuth/OIDC provider settings are unchanged. The blueprint
 also adds dashboard-client access restrictions to existing native applications.
 
-On 2026-12-08, the [end-to-end migration test](../validation/README.md) passed
+On 2026-12-08, the [end-to-end migration test](../checks/README.md) passed
 against Authentik 2026.5.2 on an isolated Docker host, including automatic
 application with `!Env`/`!Format`, 250 policy decisions, the actual Compose callback
 rules on all 23 registered hosts, credential/membership preservation, native
@@ -295,7 +295,7 @@ following sequence; neither PR creation nor a successful rehearsal performs it.
    Check native OAuth login/account linking, LDAP consumers, API/WebSocket routes,
    and preserved exceptions. Update TV apps separately only after these checks;
    their credentials must cover subrequests and renewal as described in the
-   validation README.
+   [test guide](../checks/README.md).
 
 ### Rollback
 
@@ -323,26 +323,26 @@ be assumed to revoke an established client session; test session termination too
 From the repo root:
 
 ```sh
-uv run ci test stacks/apps/authentik/validation
+uv run ci test stacks/apps/authentik/checks
 uv run yamllint stacks/apps/authentik/blueprints/forward-auth-applications.yaml
 uv run shellcheck stacks/apps/authentik/copy-blueprints.sh
 ```
 
-The Python project lives in `stacks/apps/authentik/validation/`, separate from
+The Python project lives in `stacks/apps/authentik/checks/`, separate from
 the stack definition and deployable blueprints. Its tests are in `tests/unit/`
 and `tests/integration/`, with the migration scenario and pytest fixtures in `tests/e2e/`,
 with dependencies declared in its `pyproject.toml`. Offline checks use pytest and
 PyYAML; the opt-in rehearsal also uses Docker, Testcontainers and cryptography.
 The existing `ci test` runner discovers this layout without any CI-tool changes.
 These dependencies are local validation tools, not additions to Authentik's image
-or production startup. To run the suite directly from the `validation/` directory, use
+or production startup. To run the suite directly from the `checks/` directory, use
 `uv run pytest`.
 
 Unit tests enforce repository safeguards for configuration, credentials, and
 group privileges. Integration tests check app routes, callback settings, and the
 copy script using temporary directories. The E2E test imports the blueprint into
 Authentik and verifies registration, preservation, access decisions, and login.
-See the [test guide](../validation/README.md) for commands and a diagram.
+See the [test guide](../checks/README.md) for commands and a diagram.
 
 Edit the blueprint in Git, then review and copy it when deployment is intended.
 Reapplication overwrites specified attributes, while omitted attributes and

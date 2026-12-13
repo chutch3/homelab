@@ -10,19 +10,19 @@ Run these commands from the repository root with `uv` installed.
 **Fast checks — no Docker needed:**
 
 ```sh
-uv run ci test stacks/apps/authentik/validation
+uv run ci test stacks/apps/authentik/checks
 ```
 
 **Migration tests with Docker (roughly 3–4 minutes)**
 
 ```sh
-uv run ci test stacks/apps/authentik/validation --tier e2e
+uv run ci test stacks/apps/authentik/checks --tier e2e
 ```
 
 **Run just the TV session test**
 
 ```sh
-uv run ci test stacks/apps/authentik/validation --tier e2e --python-opts="-k dashboard_session_is_host_scoped"
+uv run ci test stacks/apps/authentik/checks --tier e2e --python-opts="-k dashboard_session_is_host_scoped"
 ```
 
 Allow about 6 GiB of memory for the test containers. The fixture uses the local
@@ -32,7 +32,7 @@ Docker socket by default, including in GitHub Actions.
 
 ```sh
 export AUTHENTIK_TEST_DOCKER_HOST=ssh://user@docker-host.example.test
-uv run ci test stacks/apps/authentik/validation --tier e2e
+uv run ci test stacks/apps/authentik/checks --tier e2e
 ```
 
 The override needs working SSH and Docker access. Existing Docker contexts are ignored.
