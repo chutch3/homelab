@@ -18,23 +18,8 @@ OTHER = "https://archivebox.example.test"
 AUTH = "https://auth.example.test"
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
-def opener(jar=None):
-    handlers = [urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=TLS), NoRedirect()]
-    if jar is not None:
-        handlers.append(urllib.request.HTTPCookieProcessor(jar))
-    return urllib.request.build_opener(*handlers)
-
-
-def fetch(client, url, data=None, headers=None):
-    try:
-        return client.open(urllib.request.Request(url, data=data, headers=headers or {}), timeout=20)
-    except urllib.error.HTTPError as response:
-        return response
+def baseline():
+    return {"cookies": wait_for_outpost(), "routes": callback_routes()}
 
 
 def wait_for_outpost():
@@ -53,10 +38,6 @@ def wait_for_outpost():
     raise AssertionError("Outpost did not redirect an anonymous request")
 
 
-def baseline():
-    return {"cookies": wait_for_outpost(), "routes": callback_routes()}
-
-
 def callback_routes():
     ping = "/outpost.goauthentik.io/ping"
     hosts = CONFIG["callback_hosts"]
@@ -72,16 +53,6 @@ def callback_routes():
         "outside": {host: fetch(opener(), AUTH + ping, headers={"Host": host}).status for host in outside},
         "sibling": fetch(opener(), BUILD + "/outpost.goauthentik.io-application/ping").status,
     }
-
-
-def dashboard_token():
-    token_response = fetch(opener(), AUTH + "/application/o/token/", data=urllib.parse.urlencode({
-        "grant_type": "client_credentials", "client_id": CONFIG["build_client_id"],
-        "username": CONFIG["display"], "password": CONFIG["password"],
-        "scope": "openid profile email ak_proxy",
-    }).encode())
-    assert token_response.status == 200, f"Credential exchange: HTTP {token_response.status}"
-    return json.load(token_response)["access_token"]
 
 
 def dashboard_access():
@@ -102,10 +73,6 @@ def dashboard_access():
             for kind, headers in (("anonymous", {}), ("token", bearer), ("password", password))
         },
     }
-
-
-def page_result(response):
-    return {"status": response.status, "reached_backend": b"authenticated-test-backend" in response.read()}
 
 
 def dashboard_session():
@@ -164,3 +131,36 @@ def human_login():
             "secure": all(c["secure"] and c["httpOnly"] and c["sameSite"] == "Lax" and c["path"] == "/"
                           and 86300 <= c["expires"] - time.time() <= 86500 for c in cookies),
         }
+
+
+def dashboard_token():
+    token_response = fetch(opener(), AUTH + "/application/o/token/", data=urllib.parse.urlencode({
+        "grant_type": "client_credentials", "client_id": CONFIG["build_client_id"],
+        "username": CONFIG["display"], "password": CONFIG["password"],
+        "scope": "openid profile email ak_proxy",
+    }).encode())
+    assert token_response.status == 200, f"Credential exchange: HTTP {token_response.status}"
+    return json.load(token_response)["access_token"]
+
+
+def page_result(response):
+    return {"status": response.status, "reached_backend": b"authenticated-test-backend" in response.read()}
+
+
+def opener(jar=None):
+    handlers = [urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=TLS), NoRedirect()]
+    if jar is not None:
+        handlers.append(urllib.request.HTTPCookieProcessor(jar))
+    return urllib.request.build_opener(*handlers)
+
+
+def fetch(client, url, data=None, headers=None):
+    try:
+        return client.open(urllib.request.Request(url, data=data, headers=headers or {}), timeout=20)
+    except urllib.error.HTTPError as response:
+        return response
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None

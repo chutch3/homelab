@@ -69,7 +69,7 @@ a failed check. Downloaded base images and build cache may remain.
 ## Find the code
 
 - [Setup and cleanup](tests/e2e/conftest.py)
-- [Authentik checks](tests/e2e/authentik_commands.py) and [browser checks](tests/e2e/authentication_checks.py)
+- [Test environment](tests/e2e/environment/) including [Authentik setup](tests/e2e/environment/authentik_setup.py) and the [HTTP and browser client](tests/e2e/environment/client.py)
 - [Shared YAML helper](tests/blueprint_yaml.py)
 - [Production rollout and rollback](../blueprints/README.md#future-application-and-cutover)
 

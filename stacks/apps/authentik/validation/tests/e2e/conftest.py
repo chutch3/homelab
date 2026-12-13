@@ -23,6 +23,7 @@ from blueprint_yaml import load_blueprint, resolve_url
 
 
 HERE = Path(__file__).resolve().parent
+ENVIRONMENT = HERE / "environment"
 APP_ROOT = HERE.parents[2]
 BLUEPRINT = APP_ROOT / "blueprints/forward-auth-applications.yaml"
 RESOURCE_LABEL = "io.homelab.authentik-test"
@@ -139,10 +140,10 @@ def authentik_server(container_factory, authentik_worker, authentik_environment)
 @pytest.fixture(scope="module")
 def seeded_authentik(authentik_server, authentik_environment, redactions):
     copy_files(authentik_server, {
-        "/tmp/authentik_commands.py": (HERE / "authentik_commands.py").read_bytes(),
+        "/tmp/authentik_setup.py": (ENVIRONMENT / "authentik_setup.py").read_bytes(),
         "/tmp/native-blueprint.yaml": BLUEPRINT.read_bytes(),
     })
-    config = read_result(authentik_server, "authentik_commands.seed", redactions, command=("ak", "shell"))
+    config = read_result(authentik_server, "authentik_setup.seed", redactions, command=("ak", "shell"))
     config["client"]["human_password"] = authentik_environment["TEST_PASSWORD"]
     redactions.extend([config["outpost_token"], config["client"]["password"]])
     return config
@@ -198,18 +199,20 @@ def traefik(container_factory, outpost, backend, callback_hosts, tls_certificate
 
 @pytest.fixture(scope="module")
 def browser(container_factory, traefik, seeded_authentik, callback_hosts, tls_certificate):
-    with DockerImage(path=str(HERE / "browser"), tag=f"ak-test-browser:{uuid4().hex[:12]}", clean_up=True) as image:
+    with DockerImage(path=str(ENVIRONMENT), tag=f"ak-test-browser:{uuid4().hex[:12]}", clean_up=True) as image:
         with container_factory("browser", str(image), memory="1536m", shm_size="256m") as container:
             browser = container.get_wrapped_container()
             config = {**seeded_authentik["client"], "callback_hosts": callback_hosts}
-            copy_files(browser, {"/tmp/client-config.json": json.dumps(config), "/tmp/test.crt": tls_certificate[0],
-                                 "/tmp/authentication_checks.py": (HERE / "authentication_checks.py").read_bytes()})
+            copy_files(browser, {
+                "/tmp/client-config.json": json.dumps(config),
+                "/tmp/test.crt": tls_certificate[0],
+            })
             yield browser
 
 
 @pytest.fixture(scope="module")
 def baseline(browser, redactions):
-    return read_result(browser, "authentication_checks.baseline", redactions)
+    return read_result(browser, "client.baseline", redactions)
 
 
 @pytest.fixture(scope="module")
@@ -217,7 +220,7 @@ def migration(baseline, authentik_worker, authentik_server, seeded_authentik, ou
     execute(authentik_worker, [
         "bash", "/tmp/copy-blueprints.sh", "--apply", "--destination", "/blueprints/homelab",
     ], redactions)
-    result = read_result(authentik_server, "authentik_commands.migrate", redactions, command=("ak", "shell"))
+    result = read_result(authentik_server, "authentik_setup.migrate", redactions, command=("ak", "shell"))
     outpost.restart(timeout=5)
     return {"before": seeded_authentik["before"], "existing": seeded_authentik["existing"], **result}
 
@@ -225,14 +228,14 @@ def migration(baseline, authentik_worker, authentik_server, seeded_authentik, ou
 @pytest.fixture(scope="module")
 def client(migration, browser, redactions):
     def read(probe):
-        return read_result(browser, f"authentication_checks.{probe}", redactions)
+        return read_result(browser, f"client.{probe}", redactions)
 
     read("wait_for_outpost")
     return read
 
 
 def traefik_config():
-    routing = yaml.safe_load((HERE / "traefik.yml").read_text())
+    routing = yaml.safe_load((ENVIRONMENT / "traefik.yml").read_text())
     compose = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())
     labels = dict(label.split("=", 1) for label in compose["services"]["proxy"]["deploy"]["labels"])
     for name in ("authentik-outpost-callback", "authentik-outpost"):

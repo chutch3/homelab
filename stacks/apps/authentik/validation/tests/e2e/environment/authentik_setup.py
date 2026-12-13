@@ -28,46 +28,6 @@ EXISTING = ("forward-auth", *NATIVE_SLUGS)
 USER_NAMES = ("human", "display", "both", "outsider", "legacy")
 
 
-def provider_identity(provider):
-    values = [provider.pk, provider.client_id, provider.client_secret, provider.cookie_secret]
-    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
-
-
-def existing_settings_digest():
-    provider_ids = Application.objects.filter(slug__in=EXISTING).values_list("provider_id", flat=True)
-    pieces = [json.dumps(list(model.objects.filter(pk__in=provider_ids).order_by("pk").values()),
-                         default=str, sort_keys=True)
-              for model in (Provider, ProxyProvider, OAuth2Provider, LDAPProvider)]
-    mappings = {p.pk: sorted(str(pk) for pk in p.property_mappings.values_list("pk", flat=True))
-                for p in Provider.objects.filter(pk__in=provider_ids)}
-    pieces.append(json.dumps(mappings, sort_keys=True))
-    apps = [{k: v for k, v in app.items() if k != "policy_engine_mode"}
-            for app in Application.objects.filter(slug__in=EXISTING).order_by("slug").values()]
-    pieces.append(json.dumps(apps, default=str, sort_keys=True))
-    return hashlib.sha256("\n".join(pieces).encode()).hexdigest()
-
-
-def allowed(app, user):
-    request = RequestFactory().get("/")
-    request.user = user
-    engine = PolicyEngine(app, user, request)
-    engine.use_cache = False
-    return engine.build().result.passing
-
-
-def access(apps, users):
-    return {app.slug: sorted(name for name, user in users.items() if allowed(app, user))
-            for app in apps}
-
-
-def legacy_bindings():
-    bindings = PolicyBinding.objects.filter(
-        target__in=Application.objects.filter(slug__in=EXISTING), order=0,
-        user__username="test-legacy", group=None, policy=None, enabled=True, negate=True, failure_result=False,
-    )
-    return sorted(str(pk) for pk in bindings.values_list("pk", flat=True))
-
-
 def seed():
     deadline = time.monotonic() + 180
     required_flows = ["default-provider-invalidation-flow",
@@ -131,41 +91,6 @@ def seed():
     }
 
 
-def preserved_settings():
-    return {
-        "build_identity": provider_identity(ProxyProvider.objects.get(name="Build Monitor")),
-        "native_settings": existing_settings_digest(),
-        "legacy_bindings": legacy_bindings(),
-        "outpost": list(Outpost.objects.get(name="Test Proxy").providers.values_list("pk", flat=True)),
-    }
-
-
-def wait_for_import():
-    deadline = time.monotonic() + 600
-    while True:
-        instance = BlueprintInstance.objects.filter(name="Homelab - Forward auth applications").first()
-        pending = Task.objects.filter(actor_name__startswith="authentik.blueprints.v1.tasks.").exclude(
-            state__in=["done", "rejected"]).exists()
-        if instance and instance.status == "successful" and not pending:
-            break
-        if instance and instance.status == "error" and not pending:
-            Importer.from_string(Path("/tmp/native-blueprint.yaml").read_text()).validate(
-                raise_validation_errors=True)
-            raise AssertionError("Blueprint import failed in the worker")
-        assert time.monotonic() < deadline, "Blueprint was not automatically applied"
-        time.sleep(2)
-
-
-def snapshot(users):
-    providers = ProxyProvider.objects.exclude(mode="forward_domain").order_by("pk")
-    return {
-        "credentials": [provider_identity(p) for p in providers],
-        "memberships": {name: sorted(str(pk) for pk in user.groups.values_list("pk", flat=True))
-                        for name, user in users.items()},
-        "settings": preserved_settings(),
-    }
-
-
 def migrate():
     wait_for_import()
     users = {name: User.objects.get(username=f"test-{name}") for name in USER_NAMES}
@@ -211,3 +136,78 @@ def migrate():
     outpost.save()
     result["attached"] = list(outpost.providers.values_list("pk", flat=True))
     return result
+
+
+def wait_for_import():
+    deadline = time.monotonic() + 600
+    while True:
+        instance = BlueprintInstance.objects.filter(name="Homelab - Forward auth applications").first()
+        pending = Task.objects.filter(actor_name__startswith="authentik.blueprints.v1.tasks.").exclude(
+            state__in=["done", "rejected"]).exists()
+        if instance and instance.status == "successful" and not pending:
+            break
+        if instance and instance.status == "error" and not pending:
+            Importer.from_string(Path("/tmp/native-blueprint.yaml").read_text()).validate(
+                raise_validation_errors=True)
+            raise AssertionError("Blueprint import failed in the worker")
+        assert time.monotonic() < deadline, "Blueprint was not automatically applied"
+        time.sleep(2)
+
+
+def snapshot(users):
+    providers = ProxyProvider.objects.exclude(mode="forward_domain").order_by("pk")
+    return {
+        "credentials": [provider_identity(p) for p in providers],
+        "memberships": {name: sorted(str(pk) for pk in user.groups.values_list("pk", flat=True))
+                        for name, user in users.items()},
+        "settings": preserved_settings(),
+    }
+
+
+def preserved_settings():
+    return {
+        "build_identity": provider_identity(ProxyProvider.objects.get(name="Build Monitor")),
+        "native_settings": existing_settings_digest(),
+        "legacy_bindings": legacy_bindings(),
+        "outpost": list(Outpost.objects.get(name="Test Proxy").providers.values_list("pk", flat=True)),
+    }
+
+
+def provider_identity(provider):
+    values = [provider.pk, provider.client_id, provider.client_secret, provider.cookie_secret]
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
+def existing_settings_digest():
+    provider_ids = Application.objects.filter(slug__in=EXISTING).values_list("provider_id", flat=True)
+    pieces = [json.dumps(list(model.objects.filter(pk__in=provider_ids).order_by("pk").values()),
+                         default=str, sort_keys=True)
+              for model in (Provider, ProxyProvider, OAuth2Provider, LDAPProvider)]
+    mappings = {p.pk: sorted(str(pk) for pk in p.property_mappings.values_list("pk", flat=True))
+                for p in Provider.objects.filter(pk__in=provider_ids)}
+    pieces.append(json.dumps(mappings, sort_keys=True))
+    apps = [{k: v for k, v in app.items() if k != "policy_engine_mode"}
+            for app in Application.objects.filter(slug__in=EXISTING).order_by("slug").values()]
+    pieces.append(json.dumps(apps, default=str, sort_keys=True))
+    return hashlib.sha256("\n".join(pieces).encode()).hexdigest()
+
+
+def legacy_bindings():
+    bindings = PolicyBinding.objects.filter(
+        target__in=Application.objects.filter(slug__in=EXISTING), order=0,
+        user__username="test-legacy", group=None, policy=None, enabled=True, negate=True, failure_result=False,
+    )
+    return sorted(str(pk) for pk in bindings.values_list("pk", flat=True))
+
+
+def access(apps, users):
+    return {app.slug: sorted(name for name, user in users.items() if allowed(app, user))
+            for app in apps}
+
+
+def allowed(app, user):
+    request = RequestFactory().get("/")
+    request.user = user
+    engine = PolicyEngine(app, user, request)
+    engine.use_cache = False
+    return engine.build().result.passing
