@@ -57,10 +57,13 @@ class PythonLanguage(Language):
     Attributes:
         kind: The suite kind this language produces.
         manifest: Filename that marks a project directory, e.g. ``pyproject.toml``.
+        test_compose: Filename of a compose file whose ``tests`` service the
+            suite runs inside.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.PYTHON
     manifest: ClassVar[str] = "pyproject.toml"
+    test_compose: ClassVar[str] = "compose.test.yml"
 
     def __init__(self, filesystem: AbstractFileSystem):
         self._filesystem = filesystem
@@ -72,7 +75,8 @@ class PythonLanguage(Language):
             project_dir: Absolute path to the directory holding the manifest.
 
         Returns:
-            The suite, or None if the project has no tests in this language.
+            The suite, recording the project's test compose when it has one, or
+            None if the project has no tests in this language.
         """
         tests_dir = project_dir / "tests"
 
@@ -88,7 +92,12 @@ class PythonLanguage(Language):
         if len(groups) == 0:
             groups.append(TestGroup(None, path=None))
 
-        return Suite(kind=self.kind, groups=frozenset(groups))
+        compose = (
+            PurePosixPath(self.test_compose)
+            if self._filesystem.exists(str(project_dir / self.test_compose))
+            else None
+        )
+        return Suite(kind=self.kind, groups=frozenset(groups), compose=compose)
 
     def build_test_commands(
         self, suite: Suite, opts: str, tier: Tier | None
@@ -97,7 +106,8 @@ class PythonLanguage(Language):
 
         A single tier is a partial run, so the project's ``addopts`` are cleared:
         its coverage gate measures the whole suite, and it may deselect the very
-        tier asked for (``tools/ci`` deselects e2e by default).
+        tier asked for (``tools/ci`` deselects e2e by default). A suite with a
+        test compose runs inside its ``tests`` service, except e2e.
 
         Args:
             suite: The Python suite to run.
@@ -109,7 +119,23 @@ class PythonLanguage(Language):
         """
         paths = sorted(str(group.path) for group in suite.groups if group.path)
         partial = ["-o", "addopts="] if tier else []
-        return [["uv", "run", "pytest", *paths, *partial, *shlex.split(opts)]]
+        # e2e bind mounts resolve on the Docker host, so it never runs inside.
+        on_host = any(group.tier == Tier.E2E for group in suite.groups)
+        inside = (
+            [
+                "docker",
+                "compose",
+                "-f",
+                str(suite.compose),
+                "run",
+                "--rm",
+                "--build",
+                "tests",
+            ]
+            if suite.compose and not on_host
+            else []
+        )
+        return [[*inside, "uv", "run", "pytest", *paths, *partial, *shlex.split(opts)]]
 
 
 class JsLanguage(Language):

@@ -37,10 +37,13 @@ class Suite:
     Attributes:
         kind: The language the suite is written in.
         groups: The groups of tests that can be run.
+        compose: A compose file, relative to the project, whose ``tests``
+            service the suite runs inside; None to run on the host.
     """
 
     kind: SuiteKind
     groups: frozenset[TestGroup]
+    compose: PurePosixPath | None = None
 
 
 @dataclass(frozen=True)

@@ -33,6 +33,18 @@ class TestPythonLanguage:
             ),
         )
 
+    def test_find_suite_records_the_projects_test_compose(self, subject, filesystem):
+        filesystem.touch(f"{ROOT}/stacks/apps/fiber/app/tests/unit/test_a.py")
+        filesystem.touch(f"{ROOT}/stacks/apps/fiber/app/compose.test.yml")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/fiber/app")
+
+        assert suite == Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit"))}),
+            compose=PurePosixPath("compose.test.yml"),
+        )
+
     def test_find_suite_ignores_non_tier_dirs_and_other_projects(
         self, subject, filesystem
     ):
@@ -145,10 +157,41 @@ class TestPythonLanguage:
 
         assert commands == [["uv", "run", "pytest", "-x"]]
 
-    def test_build_test_commands_clears_addopts_for_a_single_tier(self, subject):
+    def test_build_test_commands_runs_the_suite_inside_its_test_compose(self, subject):
+        suite = Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit"))}),
+            compose=PurePosixPath("compose.test.yml"),
+        )
+
+        commands = subject.build_test_commands(suite, "-x", None)
+
+        assert commands == [
+            [
+                "docker",
+                "compose",
+                "-f",
+                "compose.test.yml",
+                "run",
+                "--rm",
+                "--build",
+                "tests",
+                "uv",
+                "run",
+                "pytest",
+                "tests/unit",
+                "-x",
+            ]
+        ]
+
+    def test_build_test_commands_keeps_e2e_on_the_host_and_clears_its_addopts(
+        self, subject
+    ):
+        # e2e bind mounts resolve on the Docker host, so it never runs inside.
         suite = Suite(
             kind=SuiteKind.PYTHON,
             groups=frozenset({TestGroup(Tier.E2E, PurePosixPath("tests/e2e"))}),
+            compose=PurePosixPath("compose.test.yml"),
         )
 
         commands = subject.build_test_commands(suite, "-x", Tier.E2E)
