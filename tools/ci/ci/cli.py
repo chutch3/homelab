@@ -48,7 +48,10 @@ def _cmd_test(
         print(json.dumps([project.to_dict() for project in projects]))
         return 0
     return suite_runner.run(
-        projects, python_opts=args.python_opts, js_opts=args.js_opts
+        projects,
+        python_opts=args.python_opts,
+        js_opts=args.js_opts,
+        tier=args.tier,
     )
 
 

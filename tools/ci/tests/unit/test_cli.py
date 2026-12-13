@@ -150,25 +150,25 @@ SELECTED_PROJECTS = [
         pytest.param(
             ["ci", "test"],
             call(path=None, since=None, tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="changed-since-default-branch",
         ),
         pytest.param(
             ["ci", "test", "--since", "HEAD"],
             call(path=None, since="HEAD", tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="uncommitted-work-only",
         ),
         pytest.param(
             ["ci", "test", "."],
             call(path=PurePosixPath("."), since=None, tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="everything",
         ),
         pytest.param(
             ["ci", "test", "stacks/apps"],
             call(path=PurePosixPath("stacks/apps"), since=None, tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="everything-under-a-directory",
         ),
         pytest.param(
@@ -178,7 +178,7 @@ SELECTED_PROJECTS = [
                 since="origin/main",
                 tier=None,
             ),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="changed-under-a-directory",
         ),
         pytest.param(
@@ -188,7 +188,7 @@ SELECTED_PROJECTS = [
                 since=None,
                 tier=None,
             ),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="one-project",
         ),
         pytest.param(
@@ -198,7 +198,7 @@ SELECTED_PROJECTS = [
                 since=None,
                 tier=Tier.UNIT,
             ),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=Tier.UNIT)],
             id="one-tier-of-a-project",
         ),
         pytest.param(
@@ -208,7 +208,7 @@ SELECTED_PROJECTS = [
                 since=None,
                 tier=None,
             ),
-            [call(SELECTED_PROJECTS, python_opts="-x -k quota", js_opts="")],
+            [call(SELECTED_PROJECTS, python_opts="-x -k quota", js_opts="", tier=None)],
             id="python-opts",
         ),
         pytest.param(
@@ -218,7 +218,7 @@ SELECTED_PROJECTS = [
                 since=None,
                 tier=None,
             ),
-            [call(SELECTED_PROJECTS, python_opts="-x", js_opts="--bail")],
+            [call(SELECTED_PROJECTS, python_opts="-x", js_opts="--bail", tier=None)],
             id="python-and-js-opts",
         ),
         pytest.param(

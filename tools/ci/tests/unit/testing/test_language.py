@@ -123,7 +123,7 @@ class TestPythonLanguage:
             ),
         )
 
-        commands = subject.build_test_commands(suite, "-x -k quota")
+        commands = subject.build_test_commands(suite, "-x -k quota", None)
 
         assert commands == [
             [
@@ -141,9 +141,21 @@ class TestPythonLanguage:
     def test_build_test_commands_runs_plain_pytest_for_an_untiered_suite(self, subject):
         suite = Suite(kind=SuiteKind.PYTHON, groups=frozenset({TestGroup(None, None)}))
 
-        commands = subject.build_test_commands(suite, "-x")
+        commands = subject.build_test_commands(suite, "-x", None)
 
         assert commands == [["uv", "run", "pytest", "-x"]]
+
+    def test_build_test_commands_clears_addopts_for_a_single_tier(self, subject):
+        suite = Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset({TestGroup(Tier.E2E, PurePosixPath("tests/e2e"))}),
+        )
+
+        commands = subject.build_test_commands(suite, "-x", Tier.E2E)
+
+        assert commands == [
+            ["uv", "run", "pytest", "tests/e2e", "-o", "addopts=", "-x"]
+        ]
 
 
 class TestJsLanguage:
@@ -257,7 +269,7 @@ class TestJsLanguage:
             ),
         )
 
-        commands = subject.build_test_commands(suite, "--bail 1")
+        commands = subject.build_test_commands(suite, "--bail 1", None)
 
         assert commands == [
             ["npm", "ci"],
@@ -270,6 +282,6 @@ class TestJsLanguage:
     ):
         suite = Suite(kind=SuiteKind.JS, groups=frozenset({TestGroup(None, None)}))
 
-        commands = subject.build_test_commands(suite, "")
+        commands = subject.build_test_commands(suite, "", None)
 
         assert commands == [["npm", "ci"], ["npm", "run", "test"]]

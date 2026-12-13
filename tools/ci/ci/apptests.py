@@ -77,6 +77,7 @@ class SuiteRunner:
         projects: list[Project],
         python_opts: str,
         js_opts: str,
+        tier: Tier | None,
     ) -> int:
         if not projects:
             log.info("No matching test suites.")
@@ -91,7 +92,7 @@ class SuiteRunner:
                     for language in self._languages
                     if language.kind == suite.kind
                 )
-                for argv in language.build_test_commands(suite, opts[suite.kind]):
+                for argv in language.build_test_commands(suite, opts[suite.kind], tier):
                     if subprocess.run(argv, cwd=project_dir, check=False).returncode:
                         failed = True
                         break

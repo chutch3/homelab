@@ -35,12 +35,15 @@ class Language(ABC):
         """
 
     @abstractmethod
-    def build_test_commands(self, suite: Suite, opts: str) -> list[list[str]]:
+    def build_test_commands(
+        self, suite: Suite, opts: str, tier: Tier | None
+    ) -> list[list[str]]:
         """Build the commands that run a suite, in order.
 
         Args:
             suite: The suite to run, already narrowed to the groups to run.
             opts: Extra arguments for the test runner, as one shell-style string.
+            tier: The tier asked for, or None for the suite's default run.
 
         Returns:
             The argv of each command to run in the project directory. The
@@ -87,18 +90,26 @@ class PythonLanguage(Language):
 
         return Suite(kind=self.kind, groups=frozenset(groups))
 
-    def build_test_commands(self, suite: Suite, opts: str) -> list[list[str]]:
+    def build_test_commands(
+        self, suite: Suite, opts: str, tier: Tier | None
+    ) -> list[list[str]]:
         """Build one pytest call over every group in the suite.
+
+        A single tier is a partial run, so the project's ``addopts`` are cleared:
+        its coverage gate measures the whole suite, and it may deselect the very
+        tier asked for (``tools/ci`` deselects e2e by default).
 
         Args:
             suite: The Python suite to run.
             opts: Extra pytest arguments, as one shell-style string.
+            tier: The tier asked for, or None for the suite's default run.
 
         Returns:
             A single ``uv run pytest`` command.
         """
         paths = sorted(str(group.path) for group in suite.groups if group.path)
-        return [["uv", "run", "pytest", *paths, *shlex.split(opts)]]
+        partial = ["-o", "addopts="] if tier else []
+        return [["uv", "run", "pytest", *paths, *partial, *shlex.split(opts)]]
 
 
 class JsLanguage(Language):
@@ -149,12 +160,15 @@ class JsLanguage(Language):
 
         return Suite(kind=self.kind, groups=frozenset(groups))
 
-    def build_test_commands(self, suite: Suite, opts: str) -> list[list[str]]:
+    def build_test_commands(
+        self, suite: Suite, opts: str, tier: Tier | None
+    ) -> list[list[str]]:
         """Install the project's packages, then run its npm script for each group.
 
         Args:
             suite: The JS suite to run.
             opts: Extra arguments for the test scripts, as one shell-style string.
+            tier: The tier asked for, or None for the suite's default run.
 
         Returns:
             ``npm ci``, then one ``npm run`` per group: ``test`` for the

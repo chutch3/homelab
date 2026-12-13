@@ -138,11 +138,11 @@ class TestSuiteRunner:
         )
         mock_python.build_test_commands.return_value = [["sh", "-c", "pwd > ran.txt"]]
 
-        result = subject.run([project], python_opts="-x", js_opts="")
+        result = subject.run([project], python_opts="-x", js_opts="", tier=Tier.UNIT)
 
         assert result == 0
         assert (project_dir / "ran.txt").read_text().strip() == str(project_dir)
-        mock_python.build_test_commands.assert_called_once_with(suite, "-x")
+        mock_python.build_test_commands.assert_called_once_with(suite, "-x", Tier.UNIT)
 
     def test_run_stops_a_suite_at_its_first_failed_command_and_returns_1(
         self, subject, mock_python, tmp_path
@@ -158,13 +158,13 @@ class TestSuiteRunner:
             ["sh", "-c", "touch ran.txt"],
         ]
 
-        result = subject.run([project], python_opts="", js_opts="")
+        result = subject.run([project], python_opts="", js_opts="", tier=None)
 
         assert result == 1
         assert not (project_dir / "ran.txt").exists()
 
     def test_run_reports_when_there_is_nothing_to_run(self, subject, caplog):
-        result = subject.run([], python_opts="", js_opts="")
+        result = subject.run([], python_opts="", js_opts="", tier=None)
 
         assert result == 0
         assert caplog.messages == ["No matching test suites."]
