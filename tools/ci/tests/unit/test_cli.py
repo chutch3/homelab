@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import sys
 from collections.abc import Callable, Generator
@@ -221,24 +220,6 @@ SELECTED_PROJECTS = [
             [call(SELECTED_PROJECTS, python_opts="-x", js_opts="--bail", tier=None)],
             id="python-and-js-opts",
         ),
-        pytest.param(
-            ["ci", "test", "--json"],
-            call(path=None, since=None, tier=None),
-            [],
-            id="json-lists-without-running",
-        ),
-        pytest.param(
-            ["ci", "test", "--since", "2cd808c1", "--json"],
-            call(path=None, since="2cd808c1", tier=None),
-            [],
-            id="ci-lists-changed-projects-for-the-matrix",
-        ),
-        pytest.param(
-            ["ci", "test", ".", "--tier", "e2e", "--json"],
-            call(path=PurePosixPath("."), since=None, tier=Tier.E2E),
-            [],
-            id="ci-lists-every-e2e-project",
-        ),
     ],
 )
 def test_test_command_runs_tests(
@@ -258,21 +239,6 @@ def test_test_command_runs_tests(
 
     assert mock_suite_runner.select.call_args_list == [expected_select_call]
     assert mock_suite_runner.run.call_args_list == expected_run_calls
-
-
-def test_test_command_json_prints_the_selection_to_stdout(
-    subject_with_args, mock_suite_runner, capsys
-):
-    mock_suite_runner.select.return_value = SELECTED_PROJECTS
-
-    subject_with_args(["ci", "test", "--json"])
-
-    assert json.loads(capsys.readouterr().out) == [
-        {
-            "path": "stacks/apps/warden/app",
-            "suites": [{"kind": "python", "tiers": ["integration", "unit"]}],
-        }
-    ]
 
 
 def test_test_command_reports_a_selection_error_and_exits_1(

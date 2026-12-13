@@ -44,9 +44,6 @@ def _cmd_test(
     except SelectionError as error:
         log.error("error: %s", error)
         return 1
-    if args.json:
-        print(json.dumps([project.to_dict() for project in projects]))
-        return 0
     return suite_runner.run(
         projects,
         python_opts=args.python_opts,
@@ -159,10 +156,6 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar='"OPTS"',
         help='extra arguments passed to the npm test script, e.g. --js-opts="--bail" (use the = form)',
-    )
-    test.add_argument(
-        "--json",
-        action="store_true",
     )
     test.set_defaults(func=_cmd_test)
 

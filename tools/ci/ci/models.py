@@ -50,15 +50,3 @@ class Suite:
 class Project:
     path: PurePosixPath
     suites: frozenset[Suite]
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "path": str(self.path),
-            "suites": [
-                {
-                    "kind": s.kind.value,
-                    "tiers": sorted(g.tier.value for g in s.groups if g.tier),
-                }
-                for s in sorted(self.suites, key=lambda s: s.kind.value)
-            ],
-        }
