@@ -15,16 +15,18 @@ def test_domain_cookie_before_migration(baseline):
         assert 86400 <= int(cookie["max-age"]) <= 86401
 
 
-def test_callbacks_before_migration(baseline, callback_hosts):
-    assert_callback_routes(baseline["routes"], callback_hosts)
+def test_callback_routes_survive_migration(baseline, client, callback_hosts):
+    before = baseline["routes"]
+    assert before["hosts"] == dict.fromkeys(callback_hosts, {"status": 204, "redirect": False})
+    assert before["unregistered"] == 204
+    assert set(before["outside"].values()) == {404}
+    assert before["sibling"] == 302
+    assert client("callback_routes") == before
 
 
-def test_import_preserves_credentials_settings_and_existing_exclusions(migration):
+def test_import_and_reapplication_preserve_existing_configuration(migration):
     assert len(migration["before"]["legacy_bindings"]) == len(migration["existing"])
     assert migration["imported"]["settings"] == migration["before"]
-
-
-def test_reapplication_preserves_credentials_memberships_and_bindings(migration):
     assert migration["reapplied"] == migration["imported"]
     assert migration["guards"] == dict.fromkeys(migration["existing"], 1)
 
@@ -33,18 +35,12 @@ def test_missing_application_rejects_import(migration):
     assert migration["missing_rejected"]
 
 
-def test_existing_access_before_enrollment(migration):
+def test_enrollment_restricts_dashboard_clients_on_existing_apps(migration):
+    apps = migration["existing"]
     assert migration["groups_empty"]
-    assert migration["initial_access"] == {
-        slug: ["both", "display", "human", "outsider"] for slug in migration["existing"]
-    }
-
-
-def test_existing_access_after_enrollment(migration):
-    assert migration["existing_modes"] == dict.fromkeys(migration["existing"], "all")
-    assert migration["existing_access"] == {
-        slug: ["human", "outsider"] for slug in migration["existing"]
-    }
+    assert migration["initial_access"] == dict.fromkeys(apps, ["both", "display", "human", "outsider"])
+    assert migration["existing_modes"] == dict.fromkeys(apps, "all")
+    assert migration["existing_access"] == dict.fromkeys(apps, ["human", "outsider"])
 
 
 def test_outpost_uses_only_registered_single_app_providers(migration, application_urls):
@@ -69,29 +65,21 @@ def test_only_build_monitor_accepts_dashboard_clients(migration, application_url
     assert migration["access"] == expected
 
 
-def test_callbacks_after_migration(client, callback_hosts):
-    assert_callback_routes(client("callback_routes"), callback_hosts)
-
-
-def test_dashboard_credentials_are_required_on_each_request(dashboard_access):
+def test_dashboard_credentials_only_work_for_build_monitor(dashboard_access):
     assert dashboard_access["bearer"] == {"status": 200, "reached_backend": True}
     assert dashboard_access["repeat"] == 200
     assert dashboard_access["password"] == 200
     assert dashboard_access["without_token"] == dashboard_access["anonymous"] == 302
+    assert_denied(dashboard_access["other"], (302, 401, 403))
+    assert_denied(dashboard_access["invalid"], (302, 401, 403))
 
 
-@pytest.mark.parametrize("request_type", ["other", "invalid"])
-def test_other_apps_and_invalid_tokens_are_denied(dashboard_access, request_type):
-    response = dashboard_access[request_type]
-    assert response["status"] in (302, 401, 403)
-    assert not response["reached_backend"]
-
-
-@pytest.mark.parametrize("credential", ["anonymous", "token", "password"])
-def test_unregistered_hosts_are_denied(dashboard_access, credential):
-    response = dashboard_access["unregistered"][credential]
-    assert response["status"] in (400, 401, 403, 404)
-    assert not response["reached_backend"]
+def test_unregistered_hosts_reject_all_credentials(dashboard_access):
+    responses = dashboard_access["unregistered"]
+    denied = (400, 401, 403, 404)
+    assert_denied(responses["anonymous"], denied)
+    assert_denied(responses["token"], denied)
+    assert_denied(responses["password"], denied)
 
 
 def test_dashboard_session_is_host_scoped(client):
@@ -112,8 +100,6 @@ def test_human_login_and_sso(client):
     assert login["secure"]
 
 
-def assert_callback_routes(routes, hosts):
-    assert routes["hosts"] == dict.fromkeys(hosts, {"status": 204, "redirect": False})
-    assert routes["unregistered"] == 204
-    assert set(routes["outside"].values()) == {404}
-    assert routes["sibling"] == 302
+def assert_denied(response, statuses):
+    assert response["status"] in statuses
+    assert not response["reached_backend"]
