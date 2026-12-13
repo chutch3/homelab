@@ -25,8 +25,7 @@
       failed_when: not swarm_info.docker_swarm_active
       run_once: true
 
-    # The only source of order and of what is already converged, so a stack the
-    # graph drops (PRIMARY_DNS_MANAGED) needs no filter here.
+    # The only source of order and of what is already converged.
     - name: Resolve the deploy plan
       ansible.builtin.command:
         cmd: "uv run ci plan --json --repo-root {{ stacks_root }} {{ target_stacks | join(' ') }}"

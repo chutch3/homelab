@@ -12,19 +12,6 @@ from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable
-class FileSystem(Protocol):
-    """Reads the working tree."""
-
-    def glob(self, root: Path, pattern: str) -> list[Path]: ...
-
-    def read_text(self, path: Path) -> str: ...
-
-    def exists(self, path: Path) -> bool: ...
-
-    def is_dir(self, path: Path) -> bool: ...
-
-
-@runtime_checkable
 class CommandRunner(Protocol):
     """Runs external commands (git, gh, uv, npm, ansible-playbook)."""
 

@@ -21,7 +21,7 @@ from pathlib import Path
 
 import yaml
 
-from ci.ports import FileSystem
+from fsspec import AbstractFileSystem
 from ci.stackgraph import DependencyGraph, Stack, StackTree, UnresolvedGraph
 
 log = logging.getLogger(__name__)
@@ -40,9 +40,11 @@ def parse_ratchet(text: str) -> frozenset[str]:
     return frozenset(names)
 
 
-def load_ratchet(filesystem: FileSystem, repo_root: str | Path = ".") -> frozenset[str]:
+def load_ratchet(filesystem: AbstractFileSystem, repo_root: str | Path = ".") -> frozenset[str]:
     path = Path(repo_root) / RATCHET_FILE
-    return parse_ratchet(filesystem.read_text(path) if filesystem.exists(path) else "")
+    return parse_ratchet(
+        filesystem.read_text(str(path)) if filesystem.exists(str(path)) else ""
+    )
 
 
 def check_stacks(

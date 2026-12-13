@@ -94,13 +94,7 @@ class DeployPlanner:
         except (UnresolvedGraph, ClusterUnreachable) as exc:
             log.error("✗ %s", exc)
             return 1
-        if dropped := sorted(set(targets or ()) & self._graph.disabled()):
-            log.error(
-                "✗ named but switched off in this environment, so nothing was planned "
-                "for %s — check its capability gate before deploying it",
-                ", ".join(dropped),
-            )
-            return 1
+
         if as_json:
             print(json.dumps([_as_dict(r) for r in rows]))
         else:

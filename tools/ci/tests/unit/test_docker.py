@@ -12,10 +12,11 @@ import json
 from unittest.mock import Mock
 
 import pytest
+
 from ci.adapters import CommandResult
-from ci.ports import CommandRunner
 from ci.containers import Container
 from ci.docker import ClusterUnreachable, Docker
+from ci.ports import CommandRunner
 from ci.stackstate import Service
 
 

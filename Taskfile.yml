@@ -95,7 +95,7 @@ tasks:
     test:affected:
         desc: "Run tests only for apps changed vs origin/main"
         cmds:
-            - uv run ci test --affected
+            - uv run ci test --since origin/main
 
     test:shell:
         desc: Run the shell (bats) suites with coverage
@@ -110,6 +110,7 @@ tasks:
 
     test:ci:
         desc: Run the CI tooling tests (homelab_ci / tools/ci)
+        dir: tools/ci
         cmds:
             - uv run pytest
 

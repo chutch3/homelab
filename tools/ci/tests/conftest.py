@@ -4,8 +4,7 @@ These stand in for :mod:`ci.ports` — interfaces we own — so no test patches 
 stdlib or third-party name. Process output is not among them: diagnostics go
 through :mod:`logging` (read with ``caplog``) and payload goes to stdout (read
 with ``capsys``) — both already have a seam, so owning one would add nothing. The command boundary is a ``Mock(spec=CommandRunner)``
-so ``assert_called_with`` validates it; the filesystem is a hand fake because it
-is stateful and a Mock would say nothing useful about a tree.
+so ``assert_called_with`` validates it; the filesystem is fsspec's in-memory one.
 
 ``test_ports.py`` asserts every fake here still satisfies the port it stands for.
 """
@@ -13,59 +12,19 @@ is stateful and a Mock would say nothing useful about a tree.
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
+from typing import Generator
 from unittest.mock import Mock
 
 import pytest
-from dependency_injector import providers
+from fsspec.implementations.memory import MemoryFileSystem
 
 from ci.adapters import CommandResult
-from ci.config import load_env
 from ci.containers import Container
 from ci.ports import CommandRunner
 
 ROOT = Path("/repo")
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _glob_to_regex(pattern: str) -> re.Pattern[str]:
-    """Translate a pathlib glob to a regex, matching `**` across directories."""
-    out = ""
-    for part in pattern.split("/"):
-        out += r"(?:[^/]+/)*" if part == "**" else re.escape(part).replace(r"\*", r"[^/]*") + "/"
-    return re.compile("^" + out.rstrip("/") + "$")
-
-
-class FakeFileSystem:
-    """An in-memory tree: {repo-relative path: file contents}."""
-
-    def __init__(self, files: dict[str, str] | None = None, root: Path = ROOT) -> None:
-        self.root = root
-        self.files = {k.strip("/"): v for k, v in (files or {}).items()}
-        self.reads: list[str] = []
-
-    def _rel(self, path: Path) -> str:
-        return Path(path).as_posix().removeprefix(self.root.as_posix()).strip("/")
-
-    def glob(self, root: Path, pattern: str) -> list[Path]:
-        base = self._rel(root)
-        prefix = f"{base}/" if base else ""
-        matcher = _glob_to_regex(pattern)
-        hits = [f for f in self.files if f.startswith(prefix) and matcher.match(f[len(prefix):])]
-        return sorted(self.root / h for h in hits)
-
-    def read_text(self, path: Path) -> str:
-        rel = self._rel(path)
-        self.reads.append(rel)
-        return self.files[rel]
-
-    def exists(self, path: Path) -> bool:
-        rel = self._rel(path)
-        return rel in self.files or any(f.startswith(rel + "/") for f in self.files)
-
-    def is_dir(self, path: Path) -> bool:
-        return any(f.startswith(self._rel(path) + "/") for f in self.files)
 
 
 class FixedClock:
@@ -79,7 +38,9 @@ class FixedClock:
 def responds(commands: Mock, *results: CommandResult) -> None:
     """Queue results for the next calls; anything after them succeeds silently."""
     queued = list(results)
-    commands.run.side_effect = lambda *a, **k: queued.pop(0) if queued else CommandResult(0)
+    commands.run.side_effect = lambda *a, **k: (
+        queued.pop(0) if queued else CommandResult(0)
+    )
 
 
 def argvs(commands: Mock) -> list[list[str]]:
@@ -93,12 +54,16 @@ def argvs(commands: Mock) -> list[list[str]]:
 
 
 @pytest.fixture
-def filesystem() -> FakeFileSystem:
-    return FakeFileSystem()
+def filesystem() -> Generator[MemoryFileSystem, None, None]:
+    """An in-memory tree. Its store is class-level, so it is emptied after each test."""
+    fs = MemoryFileSystem(skip_instance_cache=True)
+    yield fs
+    fs.store.clear()
+    fs.pseudo_dirs[:] = [""]
 
 
 @pytest.fixture
-def commands() -> Mock:
+def mock_command_runner() -> Mock:
     """The command boundary. `spec` stops a renamed method being silently spoofed."""
     mock = Mock(spec=CommandRunner)
     mock.run.return_value = CommandResult(0)
@@ -110,7 +75,6 @@ def clock() -> FixedClock:
     return FixedClock()
 
 
-
 @pytest.fixture(autouse=True)
 def _diagnostics(caplog):
     """Diagnostics are logged, so every test captures them at INFO by default."""
@@ -118,27 +82,23 @@ def _diagnostics(caplog):
 
 
 @pytest.fixture
-def env() -> dict[str, str]:
-    """The merged environment the container hands to services. Empty by default."""
-    return {}
-
-
-@pytest.fixture
-def container(filesystem, commands, clock, env) -> Container:
+def container(
+    filesystem, mock_command_runner, clock
+) -> Generator[Container, None, None]:
     """A container with every outer-ring provider overridden by a fake."""
-    c = Container()
-    c.repo_root.override(providers.Object(str(ROOT)))
-    c.env.override(providers.Object(env))
-    c.filesystem.override(providers.Object(filesystem))
-    c.commands.override(providers.Object(commands))
-    c.clock.override(providers.Object(clock))
-    return c
+    container = Container()
+    with container.override_providers(
+        filesystem=filesystem,
+        commands=mock_command_runner,
+        clock=clock,
+    ):
+        container.config.repo_root.from_value(str(ROOT))
+        yield container
 
 
 @pytest.fixture
 def repo_container() -> Container:
     """A real container pointed at this repository — the integration seam."""
     c = Container()
-    c.repo_root.override(providers.Object(str(REPO_ROOT)))
-    c.env.override(providers.Object(load_env(c.filesystem(), REPO_ROOT, {})))
+    c.config.repo_root.from_value(str(REPO_ROOT))
     return c

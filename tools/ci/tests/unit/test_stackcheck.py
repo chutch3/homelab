@@ -8,9 +8,11 @@ healthcheck rule is asserted against the real tree as well as fakes.
 
 from __future__ import annotations
 
-import pytest
+from unittest.mock import Mock
 
-from conftest import FakeFileSystem
+import pytest
+from conftest import ROOT
+from fsspec import AbstractFileSystem
 
 from ci.stackcheck import RATCHET_FILE, check_stacks, parse_ratchet
 
@@ -20,15 +22,14 @@ TRAEFIK_LABEL = 'services:\n    a:\n        deploy:\n            labels: ["traef
 DECLARED = "x-homelab:\n    requires: [reverse-proxy]\n" + TRAEFIK_LABEL
 
 
-def tree(filesystem: FakeFileSystem, **stacks: str) -> None:
-    filesystem.files.update(
-        {f"stacks/apps/{name}/docker-compose.yml": text for name, text in stacks.items()}
-    )
+def tree(filesystem: AbstractFileSystem, **stacks: str) -> None:
+    for name, text in stacks.items():
+        filesystem.pipe_file(f"{ROOT}/stacks/apps/{name}/docker-compose.yml", text.encode())
 
 
-def ratchet(filesystem: FakeFileSystem, *names: str) -> None:
+def ratchet(filesystem: AbstractFileSystem, *names: str) -> None:
     body = "".join(f"  - {name}\n" for name in names) or "  []\n"
-    filesystem.files[RATCHET_FILE] = f"without_healthcheck:\n{body}"
+    filesystem.pipe_file(f"{ROOT}/{RATCHET_FILE}", f"without_healthcheck:\n{body}".encode())
 
 
 def check(container) -> int:
@@ -78,8 +79,10 @@ def test_check_stacks_reads_each_compose_file_once_however_many_rules_run(
 ):
     tree(filesystem, paperless=DECLARED, **{"reverse-proxy": HEALTHY})
     ratchet(filesystem, "paperless")
+    filesystem.read_text = Mock(wraps=filesystem.read_text)
     check(container)
-    composes = [read for read in filesystem.reads if read.endswith("docker-compose.yml")]
+    reads = [c.args[0] for c in filesystem.read_text.call_args_list]
+    composes = [read for read in reads if read.endswith("docker-compose.yml")]
     assert sorted(composes) == sorted(set(composes))
     assert len(composes) == 2
 

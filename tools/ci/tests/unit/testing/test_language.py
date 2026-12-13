@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+import json
+from pathlib import PurePosixPath
+
+import pytest
+from conftest import ROOT
+
+from ci.models import Suite, SuiteKind, TestGroup, Tier
+
+
+class TestPythonLanguage:
+    @pytest.fixture
+    def subject(self, container, filesystem):
+        with container.override_providers(filesystem=filesystem):
+            yield container.python_language()
+
+    def test_find_suite_returns_a_tier_for_each_tier_dir_under_tests(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/stacks/apps/warden/app/tests/unit/test_a.py")
+        filesystem.touch(f"{ROOT}/stacks/apps/warden/app/tests/integration/test_b.py")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/warden/app")
+
+        assert suite == Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit")),
+                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration")),
+                }
+            ),
+        )
+
+    def test_find_suite_ignores_non_tier_dirs_and_other_projects(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/stacks/apps/warden/app/tests/unit/test_a.py")
+        filesystem.touch(f"{ROOT}/stacks/apps/warden/app/tests/fixtures/conftest.py")
+        filesystem.touch(f"{ROOT}/stacks/apps/fiber/app/tests/e2e/test_b.py")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/warden/app")
+
+        assert suite == Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit"))}),
+        )
+
+    def test_find_suite_returns_none_without_a_tests_dir(self, subject, filesystem):
+        filesystem.touch(f"{ROOT}/stacks/apps/warden/app/pyproject.toml")
+        filesystem.touch(f"{ROOT}/stacks/apps/warden/app/src/warden/main.py")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/warden/app")
+
+        assert suite is None
+
+    def test_find_suite_returns_an_untiered_suite_when_tests_has_no_tier_dirs(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/stacks/apps/warden/app/tests/test_a.py")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/warden/app")
+
+        assert suite == Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset({TestGroup(None, None)}),
+        )
+
+    def test_find_suite_matches_tier_dirs_by_name_not_substring(
+        self, subject, filesystem
+    ):
+        filesystem.touch(
+            f"{ROOT}/stacks/apps/community/app/tests/integration/test_a.py"
+        )
+
+        suite = subject.find_suite(ROOT / "stacks/apps/community/app")
+
+        assert suite == Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset(
+                {TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration"))}
+            ),
+        )
+
+    def test_find_suite_only_looks_in_the_projects_own_tests_dir(
+        self, subject, filesystem
+    ):
+        filesystem.touch(
+            f"{ROOT}/stacks/apps/warden/app/.venv/lib/python3.12/site-packages/dep/tests/unit/test_x.py"
+        )
+
+        suite = subject.find_suite(ROOT / "stacks/apps/warden/app")
+
+        assert suite is None
+
+    def test_find_suite_only_counts_dirs_directly_under_tests_as_tiers(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/stacks/apps/e2e/app/tests/integration/unit/test_x.py")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/e2e/app")
+
+        assert suite == Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset(
+                {TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration"))}
+            ),
+        )
+
+    def test_python_projects_are_marked_by_pyproject_toml(self, subject):
+        assert subject.manifest == "pyproject.toml"
+        assert subject.kind == SuiteKind.PYTHON
+
+    def test_build_test_commands_runs_pytest_on_the_groups_with_opts(self, subject):
+        suite = Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit")),
+                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration")),
+                }
+            ),
+        )
+
+        commands = subject.build_test_commands(suite, "-x -k quota")
+
+        assert commands == [
+            [
+                "uv",
+                "run",
+                "pytest",
+                "tests/integration",
+                "tests/unit",
+                "-x",
+                "-k",
+                "quota",
+            ]
+        ]
+
+    def test_build_test_commands_runs_plain_pytest_for_an_untiered_suite(self, subject):
+        suite = Suite(kind=SuiteKind.PYTHON, groups=frozenset({TestGroup(None, None)}))
+
+        commands = subject.build_test_commands(suite, "-x")
+
+        assert commands == [["uv", "run", "pytest", "-x"]]
+
+
+class TestJsLanguage:
+    @pytest.fixture
+    def subject(self, container):
+        return container.js_language()
+
+    def test_find_suite_returns_the_test_script_and_a_tier_for_each_tier_script(
+        self, subject, filesystem
+    ):
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/fiber/ui/package.json",
+            json.dumps(
+                {
+                    "scripts": {
+                        "test": "vitest run",
+                        "test:unit": "vitest run unit",
+                        "test:integration": "vitest run integration",
+                    }
+                }
+            ).encode(),
+        )
+
+        suite = subject.find_suite(ROOT / "stacks/apps/fiber/ui")
+
+        assert suite == Suite(
+            kind=SuiteKind.JS,
+            groups=frozenset(
+                {
+                    TestGroup(None, None),
+                    TestGroup(Tier.UNIT, None),
+                    TestGroup(Tier.INTEGRATION, None),
+                }
+            ),
+        )
+
+    def test_find_suite_returns_none_without_a_test_script(self, subject, filesystem):
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/fiber/ui/package.json",
+            json.dumps({"scripts": {"build": "vite build"}}).encode(),
+        )
+
+        suite = subject.find_suite(ROOT / "stacks/apps/fiber/ui")
+
+        assert suite is None
+
+    def test_find_suite_returns_an_untiered_suite_ignoring_non_tier_scripts(
+        self, subject, filesystem
+    ):
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/fiber/ui/package.json",
+            json.dumps(
+                {
+                    "scripts": {
+                        "test": "vitest run",
+                        "test:watch": "vitest",
+                        "test:coverage": "vitest run --coverage",
+                    }
+                }
+            ).encode(),
+        )
+
+        suite = subject.find_suite(ROOT / "stacks/apps/fiber/ui")
+
+        assert suite == Suite(
+            kind=SuiteKind.JS, groups=frozenset({TestGroup(None, None)})
+        )
+
+    def test_js_projects_are_marked_by_package_json(self, subject):
+        assert subject.manifest == "package.json"
+        assert subject.kind == SuiteKind.JS
+
+    def test_find_suite_returns_none_with_tier_scripts_but_no_test_script(
+        self, subject, filesystem
+    ):
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/fiber/ui/package.json",
+            json.dumps({"scripts": {"test:unit": "vitest run unit"}}).encode(),
+        )
+
+        suite = subject.find_suite(ROOT / "stacks/apps/fiber/ui")
+
+        assert suite is None
+
+    def test_find_suite_returns_none_without_a_scripts_key(self, subject, filesystem):
+        filesystem.pipe_file(
+            f"{ROOT}/stacks/apps/fiber/ui/package.json",
+            json.dumps({"name": "ui"}).encode(),
+        )
+
+        suite = subject.find_suite(ROOT / "stacks/apps/fiber/ui")
+
+        assert suite is None
+
+    def test_find_suite_returns_none_when_package_json_is_not_valid_json(
+        self, subject, filesystem
+    ):
+        filesystem.pipe_file(f"{ROOT}/stacks/apps/fiber/ui/package.json", b"{not json")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/fiber/ui")
+
+        assert suite is None
+
+    def test_build_test_commands_installs_then_runs_each_tier_script_with_opts(
+        self, subject
+    ):
+        suite = Suite(
+            kind=SuiteKind.JS,
+            groups=frozenset(
+                {TestGroup(Tier.UNIT, None), TestGroup(Tier.INTEGRATION, None)}
+            ),
+        )
+
+        commands = subject.build_test_commands(suite, "--bail 1")
+
+        assert commands == [
+            ["npm", "ci"],
+            ["npm", "run", "test:integration", "--", "--bail", "1"],
+            ["npm", "run", "test:unit", "--", "--bail", "1"],
+        ]
+
+    def test_build_test_commands_runs_the_test_script_for_an_untiered_suite(
+        self, subject
+    ):
+        suite = Suite(kind=SuiteKind.JS, groups=frozenset({TestGroup(None, None)}))
+
+        commands = subject.build_test_commands(suite, "")
+
+        assert commands == [["npm", "ci"], ["npm", "run", "test"]]

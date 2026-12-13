@@ -1,0 +1,168 @@
+import json
+import logging
+import shlex
+from abc import ABC, abstractmethod
+from pathlib import Path, PurePosixPath
+from typing import ClassVar
+
+from fsspec import AbstractFileSystem
+
+from ci.models import Suite, SuiteKind, TestGroup, Tier
+
+log = logging.getLogger(__name__)
+
+
+class Language(ABC):
+    """A test ecosystem that recognizes projects by their manifest file.
+
+    Attributes:
+        kind: The suite kind this language produces.
+        manifest: Filename that marks a project directory, e.g. ``pyproject.toml``.
+    """
+
+    kind: ClassVar[SuiteKind]
+    manifest: ClassVar[str]
+
+    @abstractmethod
+    def find_suite(self, project_dir: Path) -> Suite | None:
+        """Describe the suite in a project directory.
+
+        Args:
+            project_dir: Absolute path to the directory holding the manifest.
+
+        Returns:
+            The suite, or None if the project has no tests in this language.
+        """
+
+    @abstractmethod
+    def build_test_commands(self, suite: Suite, opts: str) -> list[list[str]]:
+        """Build the commands that run a suite, in order.
+
+        Args:
+            suite: The suite to run, already narrowed to the groups to run.
+            opts: Extra arguments for the test runner, as one shell-style string.
+
+        Returns:
+            The argv of each command to run in the project directory. The
+            runner stops at the first one that fails.
+        """
+
+
+class PythonLanguage(Language):
+    """A test ecosystem that recognizes projects by their manifest file.
+
+    Attributes:
+        kind: The suite kind this language produces.
+        manifest: Filename that marks a project directory, e.g. ``pyproject.toml``.
+    """
+
+    kind: ClassVar[SuiteKind] = SuiteKind.PYTHON
+    manifest: ClassVar[str] = "pyproject.toml"
+
+    def __init__(self, filesystem: AbstractFileSystem):
+        self._filesystem = filesystem
+
+    def find_suite(self, project_dir: Path) -> Suite | None:
+        """Describe the suite in a project directory.
+
+        Args:
+            project_dir: Absolute path to the directory holding the manifest.
+
+        Returns:
+            The suite, or None if the project has no tests in this language.
+        """
+        tests_dir = project_dir / "tests"
+
+        if not self._filesystem.isdir(str(tests_dir)):
+            return None
+
+        groups = [
+            TestGroup(tier=tier, path=PurePosixPath(f"{tests_dir.name}/{tier.value}"))
+            for tier in Tier
+            if self._filesystem.isdir(str(tests_dir / tier.value))
+        ]
+
+        if len(groups) == 0:
+            groups.append(TestGroup(None, path=None))
+
+        return Suite(kind=self.kind, groups=frozenset(groups))
+
+    def build_test_commands(self, suite: Suite, opts: str) -> list[list[str]]:
+        """Build one pytest call over every group in the suite.
+
+        Args:
+            suite: The Python suite to run.
+            opts: Extra pytest arguments, as one shell-style string.
+
+        Returns:
+            A single ``uv run pytest`` command.
+        """
+        paths = sorted(str(group.path) for group in suite.groups if group.path)
+        return [["uv", "run", "pytest", *paths, *shlex.split(opts)]]
+
+
+class JsLanguage(Language):
+    """JS projects, whose suites are declared as ``package.json`` scripts.
+
+    A ``test`` script makes the project a suite, and each ``test:<tier>``
+    script adds that tier.
+
+    Attributes:
+        kind: Always ``SuiteKind.JS``.
+        manifest: ``package.json``, which marks a JS project directory.
+    """
+
+    kind: ClassVar[SuiteKind] = SuiteKind.JS
+    manifest: ClassVar[str] = "package.json"
+
+    def __init__(self, filesystem: AbstractFileSystem):
+        self._filesystem = filesystem
+
+    def find_suite(self, project_dir: Path) -> Suite | None:
+        """Describe the suite declared in a project's ``package.json`` scripts.
+
+        Args:
+            project_dir: Absolute path to the directory holding ``package.json``.
+
+        Returns:
+            A suite with a group for the ``test`` script and one for each
+            ``test:<tier>`` script, or None if there is no ``test`` script or
+            ``package.json`` isn't valid JSON.
+        """
+        path = project_dir / self.manifest
+        try:
+            content = json.loads(self._filesystem.read_text(str(path)))
+        except json.JSONDecodeError:
+            log.warning("%s isn't valid JSON; skipping it", path)
+            return None
+
+        scripts = content.get("scripts") or {}
+        if "test" not in scripts:
+            return None
+
+        groups = [TestGroup(None, path=None)]  # the `test` script
+        groups += [
+            TestGroup(tier, path=None)
+            for tier in Tier
+            if f"test:{tier.value}" in scripts
+        ]
+
+        return Suite(kind=self.kind, groups=frozenset(groups))
+
+    def build_test_commands(self, suite: Suite, opts: str) -> list[list[str]]:
+        """Install the project's packages, then run its npm script for each group.
+
+        Args:
+            suite: The JS suite to run.
+            opts: Extra arguments for the test scripts, as one shell-style string.
+
+        Returns:
+            ``npm ci``, then one ``npm run`` per group: ``test`` for the
+            untiered group, ``test:<tier>`` for the others.
+        """
+        scripts = sorted(
+            f"test:{group.tier.value}" if group.tier else "test"
+            for group in suite.groups
+        )
+        extra = ["--", *shlex.split(opts)] if opts else []
+        return [["npm", "ci"], *(["npm", "run", script, *extra] for script in scripts)]
