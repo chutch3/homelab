@@ -1,0 +1,22 @@
+[project]
+name = "homelab-authentik-checks"
+version = "0.1.0"
+description = "Offline and isolated-container validation of homelab Authentik blueprints"
+requires-python = ">=3.10"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "cryptography>=44,<47",
+    "docker[ssh]>=7.1,<8",
+    "pytest>=8.0,<9",
+    "PyYAML>=6.0,<7",
+    "testcontainers>=4.13,<5",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]
+testpaths = ["tests/unit", "tests/integration"]

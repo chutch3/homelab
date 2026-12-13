@@ -6,3 +6,4 @@ secrets:
 validate:
   env:
     - AUTHENTIK_POSTGRES_PASSWORD
+    - BASE_DOMAIN

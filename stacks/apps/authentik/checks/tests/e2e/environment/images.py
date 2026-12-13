@@ -1,0 +1,3 @@
+SERVER_IMAGE = "authentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
+OUTPOST_IMAGE = "authentik/proxy:2026.5.2@sha256:954fbd562282b46b6c646b0e50bf069d7e31c1139098e44f92eb7d63336c07f8"
+TRAEFIK_IMAGE = "traefik:v3.6.1"

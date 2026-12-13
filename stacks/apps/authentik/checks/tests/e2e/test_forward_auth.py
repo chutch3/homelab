@@ -1,0 +1,106 @@
+import pytest
+
+
+@pytest.fixture(scope="module")
+def dashboard_access(client):
+    return client("dashboard_access")
+
+
+def test_missing_application_rejects_import(missing_application_validation):
+    assert not missing_application_validation["valid"]
+    assert not missing_application_validation["placeholder"]
+
+
+def test_domain_cookie_before_migration(baseline):
+    assert baseline["cookies"]
+    for cookie in baseline["cookies"]:
+        assert cookie["domain"].lstrip(".") == "example.test"
+        assert cookie["secure"] and cookie["httponly"]
+        assert cookie["path"] == "/" and cookie["samesite"].lower() == "lax"
+        assert 86400 <= int(cookie["max-age"]) <= 86401
+
+
+def test_callback_routes_survive_migration(baseline, client, callback_hosts):
+    before = baseline["routes"]
+    assert before["hosts"] == dict.fromkeys(callback_hosts, {"status": 204, "redirect": False})
+    assert before["unregistered"] == 204
+    assert set(before["outside"].values()) == {404}
+    assert before["sibling"] == 302
+    assert client("callback_routes") == before
+
+
+def test_import_and_reapplication_preserve_existing_configuration(migration):
+    assert len(migration["before"]["legacy_bindings"]) == len(migration["existing"])
+    assert migration["imported"]["settings"] == migration["before"]
+    assert migration["reapplied"] == migration["imported"]
+    assert migration["guards"] == dict.fromkeys(migration["existing"], 1)
+
+
+def test_enrollment_restricts_dashboard_clients_on_existing_apps(migration):
+    apps = migration["existing"]
+    assert migration["groups_empty"]
+    assert migration["initial_access"] == dict.fromkeys(apps, ["both", "display", "human", "outsider"])
+    assert migration["existing_modes"] == dict.fromkeys(apps, "all")
+    assert migration["existing_access"] == dict.fromkeys(apps, ["human", "outsider"])
+
+
+def test_outpost_uses_only_registered_single_app_providers(migration, application_urls):
+    providers = migration["providers"]
+    urls = {p["pk"]: p["external_host"] for p in providers}
+    assert sorted(urls.values()) == sorted(application_urls.values())
+    assert len(set(urls.values())) == len(urls)
+    assert sorted(migration["attached"]) == sorted(urls)
+    assert sorted(app["provider_id"] for app in migration["apps"]) == sorted(urls)
+    for app in migration["apps"]:
+        assert app["meta_launch_url"] == urls[app["provider_id"]] == application_urls[app["slug"]]
+    for provider in providers:
+        assert provider["mode"] == "forward_single", provider["external_host"]
+        assert provider["cookie_domain"] == ""
+        assert provider["access_token_validity"] == "hours=24"
+        assert provider["skip_path_regex"] == ""
+
+
+def test_only_build_monitor_accepts_dashboard_clients(migration, application_urls):
+    expected = {slug: ["human"] for slug in application_urls}
+    expected["build-monitor"] = ["both", "display", "human", "legacy"]
+    assert migration["access"] == expected
+
+
+def test_dashboard_credentials_only_work_for_build_monitor(dashboard_access):
+    assert dashboard_access["bearer"] == {"status": 200, "reached_backend": True}
+    assert dashboard_access["repeat"] == 200
+    assert dashboard_access["password"] == 200
+    assert dashboard_access["without_token"] == dashboard_access["anonymous"] == 302
+    assert_denied(dashboard_access["other"], (302, 401, 403))
+    assert_denied(dashboard_access["invalid"], (302, 401, 403))
+
+
+def test_unregistered_hosts_reject_all_credentials(dashboard_access):
+    responses = dashboard_access["unregistered"]
+    denied = (400, 401, 403, 404)
+    assert_denied(responses["anonymous"], denied)
+    assert_denied(responses["token"], denied)
+    assert_denied(responses["password"], denied)
+
+
+def test_dashboard_session_is_host_scoped(client):
+    session = client("dashboard_session")
+    assert session["exchange"] == 200
+    assert session["sessions"]
+    for cookie in session["sessions"]:
+        assert cookie == {"secure": True, "host_only": True, "path": "/"}
+    assert session["pages"] == dict.fromkeys(("/", "/dashboard-data"), {"status": 200, "reached_backend": True})
+    assert session["other"] == 302
+
+
+def test_human_login_and_sso(client):
+    login = client("human_login")
+    assert login["dashboard"] and login["other"]
+    assert login["callback_errors"] == []
+    assert {"projectmonitor.example.test", "archivebox.example.test"} <= set(login["domains"])
+    assert login["secure"]
+
+
+def assert_denied(response, statuses):
+    assert response["status"] in statuses
+    assert not response["reached_backend"]
