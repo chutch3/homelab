@@ -2,7 +2,7 @@
 # Version defaults: edit here or override with --build-arg NAME=value.
 # Empty installer versions and npm latest values remain floating.
 # Consume each ARG near its install step to preserve earlier build caches.
-ARG KUBECTL_VERSION=""
+ARG KUBECTL_VERSION=v1.37.4
 ARG YQ_VERSION=""
 ARG MCLI_RELEASE=RELEASE.2026-09-16T00-00-00Z
 ARG MCLI_VERSION=20260916000000.0.0
