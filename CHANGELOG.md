@@ -2,6 +2,45 @@
 
 <!-- version list -->
 
+## v3.37.0 (2026-12-14)
+
+### Bug Fixes
+
+- Install dig in the devbox and skip dns verification without it
+  ([#155](https://github.com/chutch3/homelab/pull/155),
+  [`642ad49`](https://github.com/chutch3/homelab/commit/642ad49aa51ed791a7544abace3928430a79de3d))
+
+- Require python 3.11 at the root so the release can lock ci
+  ([#158](https://github.com/chutch3/homelab/pull/158),
+  [`9429cfc`](https://github.com/chutch3/homelab/commit/9429cfc986d04e78964c911df627944969ddb5de))
+
+- Restore CI compatibility after Ubuntu runner updates
+  ([#151](https://github.com/chutch3/homelab/pull/151),
+  [`9c4c67e`](https://github.com/chutch3/homelab/commit/9c4c67e0ce9498229df1ce71170fb317344d9f06))
+
+- **ci**: Judge convergence by when running tasks were created, not by a paused update
+  ([#157](https://github.com/chutch3/homelab/pull/157),
+  [`7461dc2`](https://github.com/chutch3/homelab/commit/7461dc2323da139cb6517c8be46acbd7f56924d0))
+
+- **projectmontior**: Use the current GitHub status API in Project Monitor
+  ([#156](https://github.com/chutch3/homelab/pull/156),
+  [`4523401`](https://github.com/chutch3/homelab/commit/4523401cf2fa4993f65bc6bcef6622b5a058da75))
+
+### Chores
+
+- Bump kenku to 0.39.3
+  ([`82b37d4`](https://github.com/chutch3/homelab/commit/82b37d4b48402c97bec10ba60fe4f4204b3fcf0a))
+
+### Features
+
+- Close the dns window at both ends ([#123](https://github.com/chutch3/homelab/pull/123),
+  [`807af67`](https://github.com/chutch3/homelab/commit/807af67e8ea5965c7a38463cbb8ae57154981563))
+
+- Prepare per-app Authentik access for dashboard clients
+  ([#152](https://github.com/chutch3/homelab/pull/152),
+  [`befc0fa`](https://github.com/chutch3/homelab/commit/befc0fa632b180a25f073ef4b54b39694ed0c53f))
+
+
 ## v3.36.1 (2026-12-01)
 
 ### Bug Fixes
