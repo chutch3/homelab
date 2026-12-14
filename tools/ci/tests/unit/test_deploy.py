@@ -59,8 +59,7 @@ class TestDeployPlanner:
 
         Rendered into the JSON reads `ci.docker` makes, with each service
         labelled for the stack whose name prefixes it. `updates` maps a service to
-        `(state, started, [created, ...])` — its update and its running tasks — and
-        adds the two task reads, which only a service with an update needs.
+        `(state, started, [task created, ...])`.
         """
 
         def _live(stacks: str = "", services: str = "", updates=None) -> None:

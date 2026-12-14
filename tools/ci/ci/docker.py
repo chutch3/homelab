@@ -66,7 +66,6 @@ class Docker:
         # that prunes, so a service can vanish between the two reads. One missing
         # from the inspect keeps no stack rather than inheriting its neighbour's.
         inspected = {row["Name"]: row for row in self.inspect([row["Name"] for row in listed])}
-        # Only an updated service can have tasks from an older spec, so only those cost a read.
         updated = [name for name, row in inspected.items() if row.get("Started")]
         ids = [task["ID"] for task in self._objects(RUNNING_TASKS + updated)] if updated else []
         created: dict[str, list[str]] = defaultdict(list)

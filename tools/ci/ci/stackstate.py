@@ -19,9 +19,7 @@ from enum import Enum
 # Swarm's replicas column: `1/1`, or `1/1 (max 1 per node)` under a placement limit.
 REPLICAS = re.compile(r"^\s*(\d+)\s*/\s*(\d+)")
 
-# An update that has not landed: still moving, or rolling back, or rolled back to
-# the old spec. A paused update is not held back on its state alone: it says a
-# task failed along the way, not that the old spec runs.
+# Updates that have not landed; a paused one is judged by its tasks instead.
 UNSETTLED = frozenset({"updating", "rollback_started", "rollback_paused", "rollback_completed"})
 
 
@@ -42,9 +40,7 @@ class Service:
     running: int | None
     desired: int | None
     update: str = "none"
-    # When the last update began, and when each running task was created: Swarm
-    # builds a task from the spec current at the time, so one created before the
-    # update began still runs the old spec.
+    # Swarm builds each task from the spec current when it is created.
     started: datetime | None = None
     created: tuple[datetime, ...] = ()
 

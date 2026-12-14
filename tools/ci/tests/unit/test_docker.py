@@ -31,8 +31,7 @@ def listed(*services: tuple[str, str]) -> CommandResult:
 
 
 def inspected(*services: tuple[str, ...]) -> CommandResult:
-    """What `docker service inspect` returns: (name, stack, update[, started]) per
-    service, its ID being its name."""
+    """What `docker service inspect` returns: (name, stack, update[, started]); ID = name."""
     return _lines(*(
         {"Name": n, "ID": n, "Stack": s, "Update": u, **({"Started": rest[0]} if rest else {})}
         for n, s, u, *rest in services
