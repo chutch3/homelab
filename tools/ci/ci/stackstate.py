@@ -13,13 +13,16 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 
 # Swarm's replicas column: `1/1`, or `1/1 (max 1 per node)` under a placement limit.
 REPLICAS = re.compile(r"^\s*(\d+)\s*/\s*(\d+)")
 
-# An update still moving, or stopped needing a human. Anything else is settled.
-UNSETTLED = frozenset({"updating", "paused", "rollback_started"})
+# An update that has not landed: still moving, or rolling back, or rolled back to
+# the old spec. A paused update is not held back on its state alone: it says a
+# task failed along the way, not that the old spec runs.
+UNSETTLED = frozenset({"updating", "rollback_started", "rollback_paused", "rollback_completed"})
 
 
 class StackState(Enum):
@@ -39,13 +42,28 @@ class Service:
     running: int | None
     desired: int | None
     update: str = "none"
+    # When the last update began, and when each running task was created: Swarm
+    # builds a task from the spec current at the time, so one created before the
+    # update began still runs the old spec.
+    started: datetime | None = None
+    created: tuple[datetime, ...] = ()
 
     @classmethod
-    def from_row(cls, name: str, stack: str, replicas: str, update: str = "none") -> "Service":
+    def from_row(
+        cls,
+        name: str,
+        stack: str,
+        replicas: str,
+        update: str = "none",
+        started: str | None = None,
+        created: tuple[str, ...] = (),
+    ) -> "Service":
         """An unreadable replicas column counts as no evidence, not as zero."""
+        began = datetime.fromisoformat(started) if started else None
+        tasks = tuple(datetime.fromisoformat(c) for c in created)
         if match := REPLICAS.match(replicas):
-            return cls(name, stack, int(match.group(1)), int(match.group(2)), update)
-        return cls(name, stack, running=None, desired=None, update=update)
+            return cls(name, stack, int(match.group(1)), int(match.group(2)), update, began, tasks)
+        return cls(name, stack, running=None, desired=None, update=update, started=began, created=tasks)
 
     @property
     def at_desired_replicas(self) -> bool:
@@ -58,7 +76,9 @@ class Service:
 
     @property
     def converged(self) -> bool:
-        return self.at_desired_replicas and self.settled
+        return self.at_desired_replicas and self.settled and not any(
+            self.started and created < self.started for created in self.created
+        )
 
 
 def stack_states(services: list[Service]) -> dict[str, StackState]:
