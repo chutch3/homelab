@@ -32,6 +32,8 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
 
             - name: Set up uv
               uses: astral-sh/setup-uv@v5
@@ -43,15 +45,10 @@ jobs:
               with:
                   node-version: "22"
 
-            - name: Install DiskTracker browser-test dependencies
-              if: hashFiles('stacks/apps/disktracker/backend/pyproject.toml') != ''
-              run: |
-                  uv sync --frozen --project stacks/apps/disktracker/backend
-                  uv run --frozen --project stacks/apps/disktracker/backend playwright install --with-deps chromium
-                  npm ci --prefix stacks/apps/disktracker/frontend
-
-            - name: Run e2e tier
-              run: uv run ci test --tier e2e
+            - name: Run affected E2E suites
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+              run: uv run ci test --tier e2e ${BASE:+--since "$BASE"}
 
     idempotence:
         name: Ansible idempotence

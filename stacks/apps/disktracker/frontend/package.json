@@ -9,6 +9,7 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
+    "pretest:e2e": "if [ \"$GITHUB_ACTIONS\" = true ]; then uv run --frozen --project ../backend playwright install --with-deps chromium; fi",
     "test:e2e": "uv run --frozen --project ../backend python -m pytest -c ../tests/pytest.ini ../tests/e2e"
   },
   "dependencies": {

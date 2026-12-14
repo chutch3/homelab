@@ -40,17 +40,22 @@ def by_path(projects: list[Project], path: PurePosixPath | None) -> list[Project
 
 @inject
 def by_changes(
-    projects: list[Project], since: str | None, git: Git = Provide["git"]
+    projects: list[Project],
+    since: str | None,
+    git: Git = Provide["git"],
+    *,
+    tier: Tier | None = None,
 ) -> list[Project]:
     """Select the projects with a file changed since a ref.
 
-    A change belongs to the innermost project containing it, so a change in a
-    nested project doesn't select the project around it.
+    E2E suites cover their entire app, including sibling projects. Other
+    tiers use the innermost project containing the changed file.
 
     Args:
         projects: The projects to select from.
         since: The ref to compare against, or None to keep every project.
         git: Reads what changed.
+        tier: The requested test tier.
 
     Returns:
         The projects owning a changed file, in their original order. Every
@@ -69,8 +74,31 @@ def by_changes(
         log.info("%s; selecting every project", error)
         return projects
 
+    if tier == Tier.E2E:
+        return _affected_e2e_projects(projects, changed)
+
     owners = {_find_parent_project(path, projects) for path in changed}
     return [project for project in projects if project in owners]
+
+
+def _affected_e2e_projects(
+    projects: list[Project], changed: list[PurePosixPath]
+) -> list[Project]:
+    if any(
+        path.is_relative_to("tools/ci/ci")
+        or path == PurePosixPath(".github/workflows/e2e.yml")
+        for path in changed
+    ):
+        return projects
+
+    selected = []
+    for project in projects:
+        root = project.path
+        if root.is_relative_to("stacks/apps"):
+            root = PurePosixPath(*root.parts[:3])
+        if any(path.is_relative_to(root) for path in changed):
+            selected.append(project)
+    return selected
 
 
 def by_tier(projects: list[Project], tier: Tier | None) -> list[Project]:

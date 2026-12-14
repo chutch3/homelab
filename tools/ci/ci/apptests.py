@@ -41,7 +41,7 @@ class SuiteRunner:
     ) -> list[Project]:
         projects = self._inventory.projects()
         projects = by_path(projects, path)
-        projects = by_changes(projects, since)
+        projects = by_changes(projects, since, tier=tier)
         projects = by_tier(projects, tier)
         return projects
 

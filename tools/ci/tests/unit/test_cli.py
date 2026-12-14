@@ -10,6 +10,7 @@ import pytest
 from dependency_injector import providers
 from factories import ProjectFactory, SuiteFactory
 
+from ci import cli
 from ci.affected import UnitCatalog
 from ci.apptests import SuiteRunner
 from ci.cli import (
@@ -20,6 +21,7 @@ from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
 from ci.models import Project, SuiteKind, TestGroup, Tier
 from ci.stackgraph import DependencyGraph, StackTree
+from ci.testing import filters
 from ci.testing.filters import SelectionError
 
 
@@ -241,6 +243,21 @@ def test_test_command_runs_tests(
     assert mock_suite_runner.run.call_args_list == expected_run_calls
 
 
+def test_e2e_since_reads_the_git_diff(container, monkeypatch):
+    git = Mock()
+    inventory = Mock()
+    inventory.projects.return_value = SELECTED_PROJECTS
+    git.changed_since.return_value = []
+    monkeypatch.setattr(sys, "argv", ["ci", "test", "--tier", "e2e", "--since", "HEAD"])
+
+    with container.override_providers(git=git, inventory=inventory):
+        try:
+            assert main(container) == 0
+            git.changed_since.assert_called_once_with("HEAD")
+        finally:
+            container.unwire()
+
+
 def test_test_command_reports_a_selection_error_and_exits_1(
     subject_with_args, mock_suite_runner, caplog
 ):
@@ -407,7 +424,6 @@ def test_check_stacks_command_propagates_the_error(
 
 
 def is_container_setup(container, expected_repo_root: str):
-    return (
-        container.config.repo_root() == expected_repo_root
-        and len(container.wired_to_modules) == 1
-    )
+    return container.config.repo_root() == expected_repo_root and set(
+        container.wired_to_modules
+    ) == {cli, filters}

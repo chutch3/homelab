@@ -19,7 +19,7 @@ from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
 from ci.stackgraph import DependencyGraph, StackTree
-from ci.testing.filters import SelectionError
+from ci.testing import filters
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ def _cmd_test(
 ) -> int:
     try:
         projects = suite_runner.select(path=args.path, since=args.since, tier=args.tier)
-    except SelectionError as error:
+    except filters.SelectionError as error:
         log.error("error: %s", error)
         return 1
     return suite_runner.run(
@@ -228,7 +228,7 @@ def initialize_container(
     """Wire the container for one invocation: this run's repo root."""
     container = container or Container()
     container.config.repo_root.from_value(repo_root)
-    container.wire(modules=[__name__])
+    container.wire(modules=[__name__, filters])
     return container
 
 

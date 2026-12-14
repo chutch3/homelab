@@ -71,7 +71,9 @@ class TestSuiteRunner:
         mock_by_path.assert_called_once_with(
             expected_projects, PurePosixPath("stacks/apps")
         )
-        mock_by_changes.assert_called_once_with(expected_projects, "HEAD")
+        mock_by_changes.assert_called_once_with(
+            expected_projects, "HEAD", tier=Tier.UNIT
+        )
         mock_by_tier.assert_called_once_with(expected_projects, Tier.UNIT)
 
     def test_a_project_is_affected_when_the_diff_edits_a_file_inside_it(

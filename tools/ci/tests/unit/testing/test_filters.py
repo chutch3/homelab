@@ -266,6 +266,45 @@ def test_by_changes_keeps_only_projects_with_a_changed_file(wired_container, moc
     mock_git.changed_since.assert_called_once_with("origin/main")
 
 
+@pytest.mark.parametrize(
+    ("changed", "expected"),
+    [
+        (["stacks/apps/authentik/checks/tests/e2e/test_login.py"], ["authentik"]),
+        (["stacks/apps/authentik/blueprints/apps.yaml"], ["authentik"]),
+        (["stacks/apps/disktracker/backend/main.py"], ["disktracker"]),
+        (["stacks/apps/disktracker/tests/e2e/test_ui.py"], ["disktracker"]),
+        (["tools/ci/tests/e2e/test_plan.py"], ["ci"]),
+        (["ansible/playbooks/setup.yml"], []),
+        (
+            [
+                "stacks/apps/authentik/copy-blueprints.sh",
+                "tools/ci/tests/e2e/test_plan.py",
+            ],
+            ["authentik", "ci"],
+        ),
+        (["tools/ci/ci/apptests.py"], ["authentik", "disktracker", "ci"]),
+        ([".github/workflows/e2e.yml"], ["authentik", "disktracker", "ci"]),
+    ],
+)
+def test_by_changes_selects_affected_e2e_projects(
+    wired_container, mock_git, changed, expected
+):
+    projects = {
+        "authentik": ProjectFactory.build(
+            path=PurePosixPath("stacks/apps/authentik/checks")
+        ),
+        "disktracker": ProjectFactory.build(
+            path=PurePosixPath("stacks/apps/disktracker/frontend")
+        ),
+        "ci": ProjectFactory.build(path=PurePosixPath("tools/ci")),
+    }
+    mock_git.changed_since.return_value = list(map(PurePosixPath, changed))
+
+    selected = by_changes(list(projects.values()), "origin/main", tier=Tier.E2E)
+
+    assert selected == [projects[name] for name in expected]
+
+
 def test_by_changes_in_a_nested_project_selects_only_the_innermost_project(
     wired_container, mock_git
 ):
