@@ -10,7 +10,7 @@ var GithubRefresh = (function () {
         url: '/github_status.json',
         processResponse: function (response) {
           var status = response.status;
-          if (status == 'good') {
+          if (status == 'none') {
             refresher.markAsGood();
             failureCount = 0;
           }
