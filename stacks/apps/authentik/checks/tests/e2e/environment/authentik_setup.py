@@ -26,7 +26,7 @@ assert settings.DATABASES["default"]["NAME"] == "authentik_test"
 NATIVE_SLUGS = ("grafana", "ldap", "immich", "mealie", "vaultwarden", "forgejo", "kolibri",
                 "komga", "freshrss", "librechat", "openwebui", "paperless", "nextcloud")
 EXISTING = ("forward-auth", *NATIVE_SLUGS)
-USER_NAMES = ("human", "display", "both", "outsider", "legacy")
+USER_NAMES = ("human", "display", "both", "outsider", "legacy", "agent", "agent-human", "agent-tv")
 
 
 def seed():
@@ -39,10 +39,11 @@ def seed():
     authorization = Flow.objects.get(slug="default-provider-authorization-implicit-consent")
     invalidation = Flow.objects.get(slug="default-provider-invalidation-flow")
     assert not Application.objects.filter(slug="build-monitor").exists()
-    providers = []
+    providers = {}
     for name, slug, host, mode, domain in [
         ("Forward Auth", "forward-auth", "auth", "forward_domain", "example.test"),
         ("Build Monitor", "build-monitor", "projectmonitor", "forward_single", ""),
+        ("Homelab - SearXNG", "searxng", "search", "forward_single", ""),
     ]:
         provider = ProxyProvider.objects.create(
             name=name, external_host=f"https://{host}.example.test", mode=mode,
@@ -52,13 +53,13 @@ def seed():
         provider.set_oauth_defaults()
         provider.save()
         Application.objects.create(name=name, slug=slug, provider=provider)
-        providers.append(provider)
+        providers[slug] = provider
     outpost = Outpost.objects.create(
         name="Test Proxy", type="proxy", service_connection=None,
         _config={"authentik_host": "https://auth.example.test", "authentik_host_insecure": True,
                  "log_level": "warning", "refresh_interval": "seconds=10"},
     )
-    outpost.providers.set([providers[0]])
+    outpost.providers.set([providers["forward-auth"]])
     users = {}
     for name in USER_NAMES:
         user = User.objects.create_user(
@@ -66,8 +67,12 @@ def seed():
             type=UserTypes.INTERNAL if name == "human" else UserTypes.SERVICE_ACCOUNT,
         )
         users[name] = user
-    token = Token.objects.create(identifier="test-display", user=users["display"], expiring=False,
-                                 intent=TokenIntents.INTENT_APP_PASSWORD)
+    credentials = {}
+    for name, slug in [("display", "build-monitor"), ("agent", "searxng")]:
+        token = Token.objects.create(identifier=f"test-{name}", user=users[name], expiring=False,
+                                     intent=TokenIntents.INTENT_APP_PASSWORD)
+        credentials[name] = {"username": users[name].username, "password": token.key,
+                             "client_id": providers[slug].client_id}
     for slug in NATIVE_SLUGS:
         attrs = {"name": f"Test {slug}", "authorization_flow": authorization,
                  "invalidation_flow": invalidation}
@@ -84,12 +89,23 @@ def seed():
     for app in Application.objects.filter(slug__in=EXISTING):
         PolicyBinding.objects.create(target=app, user=users["legacy"], order=0,
                                      enabled=True, negate=True, failure_result=False)
+    seed_previous_bindings()
     return {
         "outpost_token": outpost.token.key,
-        "client": {"human": users["human"].username, "display": users["display"].username,
-                   "password": token.key, "build_client_id": providers[1].client_id},
+        "client": {"human": users["human"].username, **credentials},
         "existing": list(EXISTING), "before": preserved_settings(),
     }
+
+
+def seed_previous_bindings():
+    humans = Group.objects.create(name="homelab-users")
+    displays = Group.objects.create(name="dashboard-clients")
+    for slug in ("searxng", "build-monitor"):
+        app = Application.objects.get(slug=slug)
+        PolicyBinding.objects.create(target=app, group=humans, order=10)
+        PolicyBinding.objects.create(target=app, group=displays, order=20, negate=slug == "searxng")
+    for app in Application.objects.filter(slug__in=EXISTING):
+        PolicyBinding.objects.create(target=app, group=displays, order=100, negate=True)
 
 
 def migrate():
@@ -98,14 +114,18 @@ def migrate():
     existing = Application.objects.filter(slug__in=EXISTING)
     human_group = Group.objects.get(name="homelab-users")
     display_group = Group.objects.get(name="dashboard-clients")
+    agent_group = Group.objects.get(name="ai-agents")
     result = {
-        "groups_empty": not human_group.users.exists() and not display_group.users.exists(),
+        "groups_empty": not any(group.users.exists() for group in (human_group, display_group, agent_group)),
         "initial_access": access(existing, users),
     }
     users["human"].groups.add(human_group)
     users["display"].groups.add(display_group)
     users["both"].groups.add(human_group, display_group)
     users["legacy"].groups.add(display_group)
+    users["agent"].groups.add(agent_group)
+    users["agent-human"].groups.add(agent_group, human_group)
+    users["agent-tv"].groups.add(agent_group, display_group)
     result["imported"] = snapshot(users)
     text = Path("/tmp/native-blueprint.yaml").read_text()
     importer = Importer.from_string(text)
@@ -175,6 +195,7 @@ def snapshot(users):
 def preserved_settings():
     return {
         "build_identity": provider_identity(ProxyProvider.objects.get(name="Build Monitor")),
+        "search_identity": provider_identity(ProxyProvider.objects.get(name="Homelab - SearXNG")),
         "native_settings": existing_settings_digest(),
         "legacy_bindings": legacy_bindings(),
         "outpost": list(Outpost.objects.get(name="Test Proxy").providers.values_list("pk", flat=True)),

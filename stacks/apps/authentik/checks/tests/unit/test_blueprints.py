@@ -28,6 +28,7 @@ def test_blueprint_only_manages_approved_model_types():
         "authentik_core.application",
         "authentik_providers_proxy.proxyprovider",
         "authentik_policies.policybinding",
+        "authentik_policies_expression.expressionpolicy",
     }
 
 

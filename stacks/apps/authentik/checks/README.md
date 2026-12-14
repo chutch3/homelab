@@ -51,6 +51,8 @@ flowchart LR
     D --> E[Clean up]
 ```
 
+The agent test exchanges an app password for a Search token and checks access
+against a test backend. It does not contact a search engine.
 The TV test loads the dashboard and its data with a host-only cookie.
 Check WebView rendering and session renewal on a physical TV.
 

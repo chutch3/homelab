@@ -144,7 +144,8 @@ def seeded_authentik(authentik_server, authentik_environment, redactions):
     })
     config = read_result(authentik_server, "authentik_setup.seed", redactions, command=("ak", "shell"))
     config["client"]["human_password"] = authentik_environment["TEST_PASSWORD"]
-    redactions.extend([config["outpost_token"], config["client"]["password"]])
+    redactions.extend([config["outpost_token"], config["client"]["display"]["password"],
+                       config["client"]["agent"]["password"]])
     return config
 
 
@@ -169,7 +170,8 @@ def backend(container_factory):
                            command=["python", "-m", "http.server", "8080", "--directory", "/tmp"]) as container:
         backend = container.get_wrapped_container()
         copy_files(backend, {"/tmp/index.html": "authenticated-test-backend",
-                             "/tmp/dashboard-data": "authenticated-test-backend"})
+                             "/tmp/dashboard-data": "authenticated-test-backend",
+                             "/tmp/search": "authenticated-test-backend"})
         yield backend
 
 

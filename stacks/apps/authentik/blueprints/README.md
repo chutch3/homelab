@@ -1,9 +1,9 @@
 # Authentik forward auth
 
-The [blueprint](forward-auth-applications.yaml) gives dashboard devices access to
-Build Monitor through the existing Proxy Outpost. People keep their usual Authentik login.
+The [blueprint](forward-auth-applications.yaml) grants TVs access to Build Monitor and
+agents access to SearXNG through the existing Proxy Outpost. People keep their usual login.
 
-**Production rollout is pending.** [Run the checks](../checks/README.md) · [Deploy](#deployment) · [Roll back](#rollback)
+[Run the checks](../checks/README.md) · [Add agents](#agent-access) · [Initial deployment](#deployment) · [Roll back](#rollback)
 
 > [!CAUTION]
 > Never mix `forward_domain` and `forward_single` providers on one outpost.
@@ -16,9 +16,9 @@ Each provider uses a host-only cookie with a 24-hour lifetime.
 
 ```mermaid
 sequenceDiagram
-    participant Client as Browser or TV
+    participant Client as Browser, TV or agent
     Client->>Traefik: Request a page
-    Traefik->>Outpost: Check session for this host
+    Traefik->>Outpost: Check session or token for this host
     alt Access granted
         Outpost-->>Traefik: Allow
         Traefik->>App: Forward request
@@ -32,21 +32,37 @@ sequenceDiagram
 
 ## Access control
 
-| Group membership | Build Monitor | Other forward-auth apps |
-| --- | --- | --- |
-| `homelab-users` | Allow | Allow |
-| `dashboard-clients` | Allow | Deny |
-| Both | Allow | Deny |
-| Neither | Deny | Deny |
+| Group membership | Build Monitor | SearXNG | Other forward-auth apps |
+| --- | --- | --- | --- |
+| `homelab-users` | Allow | Allow | Allow |
+| `dashboard-clients` | Allow | Deny | Deny |
+| `ai-agents` | Deny | Allow | Deny |
+| Both device and agent groups | Deny | Deny | Deny |
+| None | Deny | Deny | Deny |
 
-New groups start empty. Manage accounts, membership and credentials in Authentik.
-Reapplying the blueprint preserves membership.
+Device and agent restrictions apply even to members of `homelab-users`.
+The listed OAuth/LDAP apps and the legacy gate keep their existing rules and
+require the exclusion at order 100 in `all` mode. Check for order conflicts
+before import. Add the exclusion to new native apps separately.
 
-**Existing OAuth/LDAP apps and the legacy gate** keep their providers and existing
-bindings. The blueprint adds a dashboard-client exclusion at order 100 and switches
-to `all` mode. Check for order conflicts and rules that rely on `any` before import.
-Missing referenced apps block import. Add the exclusion separately for new native apps.
-Uptime Kuma uses its own authentication.
+## Agent access
+
+On an existing single-app installation, back up the current bindings, apply the
+[blueprint](forward-auth-applications.yaml) using the copy script in step 4 below,
+and verify the table above. Leave the outpost assignment unchanged.
+
+1. Create one service account per harness in Authentik. Add it only to `ai-agents`.
+   Generate a separate app password for each account. Keep credentials in the
+   integration's secret store. Reapplying the blueprint preserves memberships.
+2. Exchange the account credentials at `/application/o/token/` using
+   [client credentials](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/machine_to_machine/),
+   the SearXNG provider's client ID and scope `openid profile email ak_proxy`.
+3. Send the access token as a bearer token to `/search` with `format=json`.
+   Verify a search succeeds and a request to Build Monitor is denied.
+
+The policy covers requests through Authentik. It does not enforce a LAN restriction
+or protect direct connections to the SearXNG container. Review internal callers
+and network access before issuing production credentials.
 
 ## Configuration
 
@@ -60,8 +76,8 @@ This example limits `notes.example.org` to people in `homelab-users`.
 
 1. In [the blueprint](forward-auth-applications.yaml), copy the four ArchiveBox entries
    together (provider, application and both bindings). In the copy, replace `archivebox`
-   with `notes` and `ArchiveBox` with `Notes`. Keep `all` mode and the negated
-   `dashboard-clients` binding. Both URLs should use the same hostname.
+   with `notes` and `ArchiveBox` with `Notes`. Keep `all` mode and the
+   `exclude-devices-and-agents` policy. Both URLs should use the same hostname.
 
    ```yaml
    external_host: !Format ["https://notes.%s", !Env BASE_DOMAIN]
@@ -127,6 +143,10 @@ flowchart TD
    protected apps. Check session renewal on a TV.
 
 ## Rollback
+
+For an agent policy update, revoke agent credentials and sessions first.
+Restore the previous binding targets, negation flags and policy modes from backup.
+Check human and TV access before removing unused policies.
 
 Restoring the outpost leaves imported policies in place. Reverting Git or removing
 the YAML alone cannot undo database changes.
