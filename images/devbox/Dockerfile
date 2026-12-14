@@ -2,7 +2,7 @@
 # Version defaults: edit here or override with --build-arg NAME=value.
 # Empty installer versions and npm latest values remain floating.
 # Consume each ARG near its install step to preserve earlier build caches.
-ARG KUBECTL_VERSION=""
+ARG KUBECTL_VERSION=v1.37.4
 ARG YQ_VERSION=""
 ARG MCLI_RELEASE=RELEASE.2026-09-16T00-00-00Z
 ARG MCLI_VERSION=20260916000000.0.0
@@ -67,6 +67,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
         autoconf \
+        bind9-dnsutils \
         bison \
         build-essential \
         docker-ce-cli \

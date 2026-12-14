@@ -181,3 +181,62 @@
           changed_when: false
           failed_when: false
           delegate_to: localhost
+
+- name: "TEST 4: Registration without dig skips verification instead of retrying"
+  hosts: managers
+  gather_facts: false
+  vars:
+    stub_port: 15383
+    stub_counts: /tmp/technitium-stub-nodig.json
+    dns_primary_api_url: "http://127.0.0.1:15383/api"
+    dns_api_token: "stub-token"
+    dns_dig_command: /nonexistent/dig
+  tasks:
+    - name: Start the stub
+      ansible.builtin.shell: |
+        nohup {{ playbook_dir }}/fixtures/technitium-stub.py \
+          --port {{ stub_port }} --count-file {{ stub_counts }} \
+          >/dev/null 2>&1 &
+        echo $!
+      register: stub
+      changed_when: false
+      delegate_to: localhost
+
+    - name: Run the tests, always stopping the stub
+      block:
+        - name: Wait for the stub to accept connections
+          ansible.builtin.wait_for:
+            host: 127.0.0.1
+            port: "{{ stub_port }}"
+            timeout: 10
+          delegate_to: localhost
+
+        - name: Register a stack's records with dig missing  # noqa: var-naming[no-role-prefix]
+          ansible.builtin.include_role:
+            name: dns
+            tasks_from: add-service-cnames
+          vars:
+            stack_name: dns-service
+            compose_file_path: "{{ playbook_dir }}/fixtures/dns-service/docker-compose.yml"
+
+        - name: Read how many records were added
+          ansible.builtin.slurp:
+            src: "{{ stub_counts }}"
+          register: counts
+          delegate_to: localhost
+
+        - name: The records are registered, and dig is never retried
+          ansible.builtin.assert:
+            that:
+              - (counts.content | b64decode | from_json)['/api/zones/records/add'] | default(0) | int == 2
+              - dns_verification.results | default([]) | selectattr('attempts', 'defined') | list | length == 0
+            fail_msg: >-
+              dig is missing, so no retry can succeed — attempts were
+              {{ dns_verification.results | default([]) | map(attribute='attempts', default='-') | list }}
+            success_msg: "✓ a missing dig skips verification after registering both records"
+      always:
+        - name: Stop the stub
+          ansible.builtin.command: "kill {{ stub.stdout }}"
+          changed_when: false
+          failed_when: false
+          delegate_to: localhost

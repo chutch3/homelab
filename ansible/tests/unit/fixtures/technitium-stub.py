@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 REJECTED = {"status": "error", "errorMessage": "Invalid username or password for user: admin"}
 ACCEPTED = {"status": "ok", "token": "stub-token"}
-FLUSHED = {"status": "ok", "response": {}}
+OK = {"status": "ok", "response": {}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -43,8 +43,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, REJECTED)
             else:
                 self._send(200, ACCEPTED)
-        elif path == "/api/cache/flush":
-            self._send(200, FLUSHED)
+        elif path in ("/api/cache/flush", "/api/zones/records/add", "/api/zones/records/get"):
+            self._send(200, OK)
         else:
             self._send(404, {"status": "error", "errorMessage": f"no route {path}"})
 
