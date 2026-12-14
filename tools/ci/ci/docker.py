@@ -13,6 +13,7 @@ for something the first read already knows.
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 
 from ci.ports import CommandRunner
 from ci.stackstate import Service
@@ -20,11 +21,14 @@ from ci.stackstate import Service
 SERVICE_LS = ["docker", "service", "ls", "--format", "{{json .}}"]
 STACK_LABEL = "com.docker.stack.namespace"
 INSPECT_FORMAT = (
-    '{"Name":{{json .Spec.Name}},'
+    '{"Name":{{json .Spec.Name}},"ID":{{json .ID}},'
     f'"Stack":{{{{json (index .Spec.Labels "{STACK_LABEL}")}}}},'
-    '"Update":{{if .UpdateStatus}}{{json .UpdateStatus.State}}{{else}}"none"{{end}}}'
+    '"Update":{{if .UpdateStatus}}{{json .UpdateStatus.State}}{{else}}"none"{{end}},'
+    '"Started":{{if .UpdateStatus}}{{json .UpdateStatus.StartedAt}}{{else}}null{{end}}}'
 )
 SERVICE_INSPECT = ["docker", "service", "inspect", "--format", INSPECT_FORMAT]
+RUNNING_TASKS = ["docker", "service", "ps", "--filter", "desired-state=running", "--format", '{"ID":{{json .ID}}}']
+TASK_INSPECT = ["docker", "inspect", "--format", '{"Service":{{json .ServiceID}},"Created":{{json .CreatedAt}}}']
 
 
 class ClusterUnreachable(Exception):
@@ -62,11 +66,18 @@ class Docker:
         # that prunes, so a service can vanish between the two reads. One missing
         # from the inspect keeps no stack rather than inheriting its neighbour's.
         inspected = {row["Name"]: row for row in self.inspect([row["Name"] for row in listed])}
+        updated = [name for name, row in inspected.items() if row.get("Started")]
+        ids = [task["ID"] for task in self._objects(RUNNING_TASKS + updated)] if updated else []
+        created: dict[str, list[str]] = defaultdict(list)
+        for task in self._objects(TASK_INSPECT + ids) if ids else []:
+            created[task["Service"]].append(task["Created"])
         return [
             Service.from_row(
                 name=row["Name"],
                 stack=inspected.get(row["Name"], {}).get("Stack") or "",
                 update=inspected.get(row["Name"], {}).get("Update", "none"),
+                started=inspected.get(row["Name"], {}).get("Started"),
+                created=tuple(created.get(inspected.get(row["Name"], {}).get("ID", ""), [])),
                 replicas=row["Replicas"],
             )
             for row in listed

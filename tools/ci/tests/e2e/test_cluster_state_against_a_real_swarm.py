@@ -105,6 +105,8 @@ def repo(tmp_path_factory):
             for stack in DEPLOYED:
                 docker("stack", "deploy", "-c", str(compose_of(root, stack)), stack)
             _await_settled()
+            # A completed update, so `ci plan` reads real update and task times.
+            docker("service", "update", "--force", "--detach=false", f"{OK}_ready")
             yield root
         finally:
             for stack in DEPLOYED:

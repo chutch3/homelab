@@ -57,23 +57,35 @@ class TestDeployPlanner:
     def live(self, mock_command_runner):
         """Seed what the cluster reports, written as `service<TAB>replicas` for brevity.
 
-        Rendered into the two JSON reads `ci.docker` makes, with each service
-        labelled for the stack whose name prefixes it.
+        Rendered into the JSON reads `ci.docker` makes, with each service
+        labelled for the stack whose name prefixes it. `updates` maps a service to
+        `(state, started, [task created, ...])`.
         """
 
-        def _live(stacks: str = "", services: str = "") -> None:
+        def _live(stacks: str = "", services: str = "", updates=None) -> None:
             rows = [line.partition("\t") for line in services.splitlines() if line.strip()]
             deployed = stacks.split()
-            responds(
-                mock_command_runner,
+            updates = updates or {}
+            reads = [
                 CommandResult(0, _json_lines(
                     {"Name": name, "Replicas": replicas} for name, _, replicas in rows
                 )),
                 CommandResult(0, _json_lines(
-                    {"Name": name, "Stack": _stack_of(name, deployed), "Update": "none"}
+                    {"Name": name, "ID": name, "Stack": _stack_of(name, deployed),
+                     "Update": updates.get(name, ("none",))[0],
+                     **({"Started": updates[name][1]} if name in updates else {})}
                     for name, _, _ in rows
                 )),
-            )
+            ]
+            if updates:
+                tasks = [(name, created) for name, (_, _, made) in updates.items() for created in made]
+                reads += [
+                    CommandResult(0, _json_lines({"ID": f"{name}.{i}"} for i, (name, _) in enumerate(tasks))),
+                    CommandResult(0, _json_lines(
+                        {"Service": name, "Created": created} for name, created in tasks
+                    )),
+                ]
+            responds(mock_command_runner, *reads)
 
         return _live
 
@@ -146,6 +158,36 @@ class TestDeployPlanner:
         assert [(r.stack, r.action) for r in subject.rows(["paperless"])] == [
             ("reverse-proxy", Action.DEPLOY),
             ("authentik", Action.DEPLOY),
+            ("paperless", Action.DEPLOY),
+        ]
+
+    @pytest.mark.parametrize(
+        "replicas,created,action",
+        [
+            pytest.param(
+                "1/1", ["2026-12-14T02:10:19.323261757Z"], Action.SKIP,
+                id="its-only-task-is-new",
+            ),
+            pytest.param(
+                "3/3",
+                ["2026-12-14T02:10:19.323261757Z",
+                 "2026-12-13T18:00:00.000000001Z", "2026-12-13T18:00:00.5Z"],
+                Action.DEPLOY,
+                id="two-tasks-still-run-the-old-spec",
+            ),
+        ],
+    )
+    def test_rows_a_dependency_whose_update_paused_is_judged_by_its_tasks(
+        self, subject, live, replicas, created, action
+    ):
+        live(
+            stacks="authentik\n",
+            services=f"authentik_server\t{replicas}\n",
+            updates={"authentik_server": ("paused", "2026-12-14T02:09:34.661984095Z", created)},
+        )
+        assert [(r.stack, r.action) for r in subject.rows(["paperless"])] == [
+            ("reverse-proxy", Action.DEPLOY),
+            ("authentik", action),
             ("paperless", Action.DEPLOY),
         ]
 

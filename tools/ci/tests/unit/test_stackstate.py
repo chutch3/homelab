@@ -36,16 +36,17 @@ def test_service_short_of_its_desired_replicas_is_not_converged():
     assert not service("a_b", "a", "0/1").converged
 
 
-@pytest.mark.parametrize("update", ["updating", "paused", "rollback_started"])
-def test_service_under_an_unfinished_update_is_not_settled(update):
-    """The outgoing task still counts toward `Replicas` while the new one starts."""
+@pytest.mark.parametrize(
+    "update", ["updating", "rollback_started", "rollback_paused", "rollback_completed"]
+)
+def test_service_whose_update_has_not_landed_is_not_settled(update):
     subject = service("a_b", "a", "1/1", update)
     assert subject.at_desired_replicas
     assert not subject.settled
     assert not subject.converged
 
 
-@pytest.mark.parametrize("update", ["none", "completed", "rollback_completed"])
+@pytest.mark.parametrize("update", ["none", "completed", "paused"])
 def test_service_at_desired_replicas_with_a_finished_update_is_converged(update):
     assert service("a_b", "a", "1/1", update).converged
 
