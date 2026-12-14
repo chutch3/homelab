@@ -69,8 +69,20 @@
 # =========================================================================
 # VERIFICATION: dig-based check (type-agnostic)
 # =========================================================================
+- name: "[VERIFY] Find dig"
+  ansible.builtin.shell: "command -v {{ dns_dig_command | default('dig') }}"
+  register: dns_dig
+  changed_when: false
+  failed_when: false
+  delegate_to: localhost
+
+- name: "[VERIFY] Warn that DNS verification is skipped"
+  ansible.builtin.debug:
+    msg: "WARNING: {{ dns_dig_command | default('dig') }} not found on the controller — skipping DNS verification"
+  when: dns_dig.rc != 0
+
 - name: "[VERIFY] Query DNS until each record resolves"
-  ansible.builtin.command: "dig +short {{ item }} @{{ dns_primary_api_url | urlsplit('hostname') }}"
+  ansible.builtin.command: "{{ dns_dig.stdout }} +short {{ item }} @{{ dns_primary_api_url | urlsplit('hostname') }}"
   loop: "{{ dns_discovered_domains }}"
   register: dns_verification
   changed_when: false
@@ -79,10 +91,11 @@
   retries: 10
   delay: 2
   delegate_to: localhost
+  when: dns_dig.rc == 0
 
 - name: "[VERIFY] Check DNS resolution results"
   ansible.builtin.set_fact:
-    dns_failed_records: "{{ dns_verification.results | selectattr('stdout', 'equalto', '') | map(attribute='item') | list }}"
+    dns_failed_records: "{{ [] if dns_dig.rc != 0 else dns_verification.results | selectattr('stdout', 'equalto', '') | map(attribute='item') | list }}"
 
 - name: "[VERIFY] Display DNS verification summary"
   ansible.builtin.debug:
@@ -95,24 +108,25 @@
       {% if dns_failed_records | length > 0 %}
       Failed domains: {{ dns_failed_records | join(', ') }}
       {% endif %}
+  when: dns_dig.rc == 0
 
 - name: "[VERIFY] Warn about failed DNS records"
   ansible.builtin.debug:
     msg: "WARNING: {{ dns_failed_records | length }} DNS record(s) failed to resolve"
-  when: dns_failed_records | length > 0
+  when: dns_dig.rc == 0 and dns_failed_records | length > 0
 
 - name: "[VERIFY] Display successful DNS resolutions"
   ansible.builtin.debug:
     msg: "✓ DNS record for {{ item.item }} resolves to: {{ item.stdout }}"
   loop: "{{ dns_verification.results }}"
-  when: item.stdout != ""
+  when: dns_dig.rc == 0 and item.stdout != ""
 
 - name: "[SUMMARY] Display final DNS summary"
   ansible.builtin.debug:
     msg:
-      status: "{{ 'failed' if dns_failed_records | length > 0 else 'ok' }}"
+      status: "{{ 'unverified' if dns_dig.rc != 0 else ('failed' if dns_failed_records | length > 0 else 'ok') }}"
       primary_dns_type: "{{ primary_dns_type }}"
       secondary_dns_type: "{{ secondary_dns_type if secondary_dns_enabled | bool else 'disabled' }}"
       services_registered: "{{ dns_discovered_domains | length }}"
-      dns_verified: "{{ (dns_discovered_domains | length) - (dns_failed_records | length) }}"
+      dns_verified: "{{ 'skipped' if dns_dig.rc != 0 else (dns_discovered_domains | length) - (dns_failed_records | length) }}"
       failed_records: "{{ dns_failed_records }}"

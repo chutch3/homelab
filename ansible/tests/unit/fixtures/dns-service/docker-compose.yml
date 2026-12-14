@@ -1,0 +1,7 @@
+services:
+    web:
+        image: alpine:3
+        deploy:
+            labels:
+                - "traefik.http.routers.one.rule=Host(`one.${BASE_DOMAIN}`)"
+                - "traefik.http.routers.two.rule=Host(`two.${BASE_DOMAIN}`)"
