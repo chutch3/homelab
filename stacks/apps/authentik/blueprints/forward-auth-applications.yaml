@@ -23,6 +23,47 @@ entries:
     attrs:
       is_superuser: false
 
+  - model: authentik_core.group
+    id: ai-agents
+    state: created
+    identifiers:
+      name: ai-agents
+    attrs:
+      is_superuser: false
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: exclude-devices-and-agents
+    identifiers:
+      name: "Homelab - Exclude dashboard clients and AI agents"
+    attrs:
+      expression: |
+        return not (
+            ak_is_group_member(request.user, name="dashboard-clients")
+            or ak_is_group_member(request.user, name="ai-agents")
+        )
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: build-monitor-access
+    identifiers:
+      name: "Homelab - Build Monitor access"
+    attrs:
+      expression: |
+        return (
+            ak_is_group_member(request.user, name="homelab-users")
+            or ak_is_group_member(request.user, name="dashboard-clients")
+        )
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: search-access
+    identifiers:
+      name: "Homelab - Search access"
+    attrs:
+      expression: |
+        return (
+            ak_is_group_member(request.user, name="homelab-users")
+            or ak_is_group_member(request.user, name="ai-agents")
+        )
+
   - model: authentik_providers_proxy.proxyprovider
     id: archivebox-provider
     identifiers:
@@ -61,9 +102,10 @@ entries:
       target: !KeyOf archivebox-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -104,9 +146,10 @@ entries:
       target: !KeyOf claudecodeui-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -147,9 +190,10 @@ entries:
       target: !KeyOf code-server-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -190,9 +234,10 @@ entries:
       target: !KeyOf disktracker-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -233,9 +278,10 @@ entries:
       target: !KeyOf deluge-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -276,9 +322,10 @@ entries:
       target: !KeyOf kenku-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -319,9 +366,10 @@ entries:
       target: !KeyOf nzbget-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -362,9 +410,10 @@ entries:
       target: !KeyOf qbittorrent-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -405,9 +454,10 @@ entries:
       target: !KeyOf sabnzbd-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -448,9 +498,10 @@ entries:
       target: !KeyOf fiber-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -491,9 +542,10 @@ entries:
       target: !KeyOf freecad-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -534,9 +586,10 @@ entries:
       target: !KeyOf gamarr-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -577,9 +630,10 @@ entries:
       target: !KeyOf homepage-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -620,9 +674,10 @@ entries:
       target: !KeyOf kopia-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -663,9 +718,10 @@ entries:
       target: !KeyOf mermaid-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -706,9 +762,10 @@ entries:
       target: !KeyOf node-red-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -749,9 +806,10 @@ entries:
       target: !KeyOf piskel-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   # Match the existing provider by name to preserve its generated credentials.
@@ -776,14 +834,15 @@ entries:
       name: "Build Monitor"
       provider: !KeyOf build-monitor-provider
       meta_launch_url: !Format ["https://projectmonitor.%s", !Env BASE_DOMAIN]
-      policy_engine_mode: any
+      policy_engine_mode: all
 
   - model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf build-monitor-app
       order: 10
     attrs:
-      group: !KeyOf homelab-users
+      group: null
+      policy: !KeyOf build-monitor-access
       enabled: true
       negate: false
       failure_result: false
@@ -793,9 +852,9 @@ entries:
       target: !KeyOf build-monitor-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: !KeyOf ai-agents
       enabled: true
-      negate: false
+      negate: true
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -826,7 +885,8 @@ entries:
       target: !KeyOf searxng-app
       order: 10
     attrs:
-      group: !KeyOf homelab-users
+      group: null
+      policy: !KeyOf search-access
       enabled: true
       negate: false
       failure_result: false
@@ -879,9 +939,10 @@ entries:
       target: !KeyOf tor-browser-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -922,9 +983,10 @@ entries:
       target: !KeyOf tor-ip-check-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_providers_proxy.proxyprovider
@@ -965,9 +1027,10 @@ entries:
       target: !KeyOf warden-app
       order: 20
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   # !Find must fail for missing apps instead of creating placeholders.
@@ -985,11 +1048,11 @@ entries:
       target: !KeyOf restrict-forward-auth
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1004,11 +1067,11 @@ entries:
       target: !KeyOf restrict-grafana
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1023,11 +1086,11 @@ entries:
       target: !KeyOf restrict-ldap
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1042,11 +1105,11 @@ entries:
       target: !KeyOf restrict-immich
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1061,11 +1124,11 @@ entries:
       target: !KeyOf restrict-mealie
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1080,11 +1143,11 @@ entries:
       target: !KeyOf restrict-vaultwarden
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1099,11 +1162,11 @@ entries:
       target: !KeyOf restrict-forgejo
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1118,11 +1181,11 @@ entries:
       target: !KeyOf restrict-kolibri
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1137,11 +1200,11 @@ entries:
       target: !KeyOf restrict-komga
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1156,11 +1219,11 @@ entries:
       target: !KeyOf restrict-freshrss
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1175,11 +1238,11 @@ entries:
       target: !KeyOf restrict-librechat
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1194,11 +1257,11 @@ entries:
       target: !KeyOf restrict-openwebui
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1213,11 +1276,11 @@ entries:
       target: !KeyOf restrict-paperless
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false
 
   - model: authentik_core.application
@@ -1232,9 +1295,9 @@ entries:
       target: !KeyOf restrict-nextcloud
       order: 100
     attrs:
-      group: !KeyOf dashboard-clients
+      group: null
       user: null
-      policy: null
+      policy: !KeyOf exclude-devices-and-agents
       enabled: true
-      negate: true
+      negate: false
       failure_result: false

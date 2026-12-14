@@ -32,10 +32,8 @@ services:
         - "traefik.http.routers.searxng.tls.certresolver=dns"
         - "traefik.http.services.searxng.loadbalancer.server.port=8080"
         - "traefik.swarm.network=traefik-public"
-        # Gate human/browser access behind SSO. Open WebUI's backend calls the
-        # JSON API directly over the internal overlay network, so it never
-        # goes through Traefik/this middleware.
-        - "traefik.http.routers.searxng.middlewares=authentik@swarm"
+        - "traefik.http.middlewares.searxng-strip-auth.headers.customrequestheaders.Authorization="
+        - "traefik.http.routers.searxng.middlewares=authentik@swarm,searxng-strip-auth@swarm"
 
         - "homepage.group=AI & Chat"
         - "homepage.name=SearXNG"

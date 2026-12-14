@@ -15,6 +15,7 @@ CONFIG = json.loads(Path("/tmp/client-config.json").read_text())
 TLS = ssl.create_default_context(cafile="/tmp/test.crt")
 BUILD = "https://projectmonitor.example.test"
 OTHER = "https://archivebox.example.test"
+SEARCH = "https://search.example.test"
 AUTH = "https://auth.example.test"
 
 
@@ -57,8 +58,9 @@ def callback_routes():
 
 def dashboard_access():
     client = opener(http.cookiejar.CookieJar())
-    bearer = {"Authorization": "Bearer " + dashboard_token()}
-    basic = base64.b64encode(f"{CONFIG['display']}:{CONFIG['password']}".encode()).decode()
+    display = CONFIG["display"]
+    bearer = bearer_header(display)
+    basic = base64.b64encode(f"{display['username']}:{display['password']}".encode()).decode()
     password = {"Authorization": "Basic " + basic}
     return {
         "bearer": page_result(fetch(client, BUILD, headers=bearer)),
@@ -75,11 +77,25 @@ def dashboard_access():
     }
 
 
+def agent_access():
+    agent = bearer_header(CONFIG["agent"])
+    search = SEARCH + "/search?q=example&format=json"
+    response = fetch(opener(), search, headers=agent)
+    return {
+        "search": page_result(response),
+        "authorization_at_backend": response.headers.get("X-Test-Authorization"),
+        "build": page_result(fetch(opener(), BUILD, headers=agent)),
+        "other": page_result(fetch(opener(), OTHER, headers=agent)),
+        "display": page_result(fetch(opener(), search, headers=bearer_header(CONFIG["display"]))),
+        "anonymous": page_result(fetch(opener(), search)),
+    }
+
+
 def dashboard_session():
     jar = http.cookiejar.CookieJar()
     client = opener(jar)
     response = fetch(client, BUILD + "/outpost.goauthentik.io/auth/traefik", headers={
-        "Authorization": "Bearer " + dashboard_token(),
+        **bearer_header(CONFIG["display"]),
         "X-Forwarded-Host": urllib.parse.urlsplit(BUILD).hostname,
         "X-Forwarded-Proto": "https",
         "X-Forwarded-Uri": "/",
@@ -123,24 +139,26 @@ def human_login():
         page.goto(OTHER)
         page.wait_for_url(OTHER + "/", timeout=60000)
         other = "authenticated-test-backend" in page.content()
+        page.goto(SEARCH)
+        page.wait_for_url(SEARCH + "/", timeout=60000)
+        search = "authenticated-test-backend" in page.content()
         cookies = [c for c in context.cookies() if c["name"].startswith("authentik_proxy_")]
         browser.close()
         return {
-            "dashboard": dashboard, "other": other, "callback_errors": callback_errors,
+            "dashboard": dashboard, "other": other, "search": search, "callback_errors": callback_errors,
             "domains": [c["domain"] for c in cookies],
             "secure": all(c["secure"] and c["httpOnly"] and c["sameSite"] == "Lax" and c["path"] == "/"
                           and 86300 <= c["expires"] - time.time() <= 86500 for c in cookies),
         }
 
 
-def dashboard_token():
+def bearer_header(credentials):
     token_response = fetch(opener(), AUTH + "/application/o/token/", data=urllib.parse.urlencode({
-        "grant_type": "client_credentials", "client_id": CONFIG["build_client_id"],
-        "username": CONFIG["display"], "password": CONFIG["password"],
+        "grant_type": "client_credentials", **credentials,
         "scope": "openid profile email ak_proxy",
     }).encode())
     assert token_response.status == 200, f"Credential exchange: HTTP {token_response.status}"
-    return json.load(token_response)["access_token"]
+    return {"Authorization": "Bearer " + json.load(token_response)["access_token"]}
 
 
 def page_result(response):

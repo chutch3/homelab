@@ -51,6 +51,8 @@ flowchart LR
     D --> E[Clean up]
 ```
 
+The agent test uses the SearXNG router labels and a temporary backend to verify
+that the Search token grants access and the backend receives no `Authorization` header.
 The TV test loads the dashboard and its data with a host-only cookie.
 Check WebView rendering and session renewal on a physical TV.
 
