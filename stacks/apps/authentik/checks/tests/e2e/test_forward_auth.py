@@ -39,7 +39,7 @@ def test_import_and_reapplication_preserve_existing_configuration(migration):
 def test_existing_apps_exclude_dashboard_clients_and_agents(migration):
     apps = migration["existing"]
     assert migration["groups_empty"]
-    unenrolled = ["agent", "agent-human", "agent-tv", "both", "display", "human", "outsider"]
+    unenrolled = ["agent", "agent-human", "agent-tv", "display", "human", "human-tv", "outsider"]
     assert migration["initial_access"] == dict.fromkeys(apps, unenrolled)
     assert migration["existing_modes"] == dict.fromkeys(apps, "all")
     assert migration["existing_access"] == dict.fromkeys(apps, ["human", "outsider"])
@@ -63,7 +63,7 @@ def test_outpost_uses_only_registered_single_app_providers(migration, applicatio
 
 def test_dashboard_clients_and_agents_are_limited_to_their_own_apps(migration, application_urls):
     expected = {slug: ["human"] for slug in application_urls}
-    expected["build-monitor"] = ["both", "display", "human", "legacy"]
+    expected["build-monitor"] = ["display", "human", "human-tv", "legacy"]
     expected["searxng"] = ["agent", "agent-human", "human"]
     assert migration["access"] == expected
 
@@ -80,6 +80,7 @@ def test_dashboard_credentials_only_work_for_build_monitor(dashboard_access):
 def test_agent_credentials_only_work_for_search(client):
     access = client("agent_access")
     assert access["search"] == {"status": 200, "reached_backend": True}
+    assert access["authorization_at_backend"] == "absent"
     assert_denied(access["build"], (302, 401, 403))
     assert_denied(access["other"], (302, 401, 403))
     assert_denied(access["display"], (302, 401, 403))

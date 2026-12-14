@@ -167,12 +167,8 @@ def outpost(container_factory, seeded_authentik):
 @pytest.fixture(scope="module")
 def backend(container_factory):
     with container_factory("backend", "python:3.12-alpine", memory="64m",
-                           command=["python", "-m", "http.server", "8080", "--directory", "/tmp"]) as container:
-        backend = container.get_wrapped_container()
-        copy_files(backend, {"/tmp/index.html": "authenticated-test-backend",
-                             "/tmp/dashboard-data": "authenticated-test-backend",
-                             "/tmp/search": "authenticated-test-backend"})
-        yield backend
+                           command=["python", "-c", (ENVIRONMENT / "backend.py").read_text()]) as container:
+        yield container.get_wrapped_container()
 
 
 @pytest.fixture(scope="module")
@@ -243,15 +239,30 @@ def client(migration, browser, redactions):
 
 def traefik_config():
     routing = yaml.safe_load((ENVIRONMENT / "traefik.yml").read_text())
-    compose = yaml.safe_load((APP_ROOT / "docker-compose.yml").read_text())
-    labels = dict(label.split("=", 1) for label in compose["services"]["proxy"]["deploy"]["labels"])
+    labels = service_labels(APP_ROOT, "proxy")
     for name in ("authentik-outpost-callback", "authentik-outpost"):
         prefix = f"traefik.http.routers.{name}"
         routing["http"]["routers"][name] = {
             "rule": labels[prefix + ".rule"].replace("${BASE_DOMAIN}", "example.test").replace("$$", "$"),
             "priority": int(labels[prefix + ".priority"]), "service": "outpost", "tls": {},
         }
+    search = service_labels(APP_ROOT.parent / "searxng", "searxng")
+    chain = search["traefik.http.routers.searxng.middlewares"]
+    routing["http"]["routers"]["searxng"] = {
+        "rule": search["traefik.http.routers.searxng.rule"].replace("${BASE_DOMAIN}", "example.test"),
+        "middlewares": [name.removesuffix("@swarm") for name in chain.split(",")],
+        "service": "backend", "tls": {},
+    }
+    header = search["traefik.http.middlewares.searxng-strip-auth.headers.customrequestheaders.Authorization"]
+    routing["http"]["middlewares"]["searxng-strip-auth"] = {
+        "headers": {"customRequestHeaders": {"Authorization": header}},
+    }
     return routing
+
+
+def service_labels(stack, service):
+    compose = yaml.safe_load((stack / "docker-compose.yml").read_text())
+    return dict(label.split("=", 1) for label in compose["services"][service]["deploy"]["labels"])
 
 
 def copy_files(container, files):

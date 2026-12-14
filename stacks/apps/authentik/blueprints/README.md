@@ -51,6 +51,11 @@ On an existing single-app installation, back up the current bindings, apply the
 [blueprint](forward-auth-applications.yaml) using the copy script in step 4 below,
 and verify the table above. Leave the outpost assignment unchanged.
 
+Deploy the [SearXNG route](../../searxng/docker-compose.yml) before issuing credentials.
+Traefik checks access with Authentik first, then removes the caller's
+`Authorization` header before forwarding to SearXNG. Review LAN restrictions
+and internal callers such as Open WebUI. Direct Docker connections bypass this route.
+
 1. Create one service account per harness in Authentik. Add it only to `ai-agents`.
    Generate a separate app password for each account. Keep credentials in the
    integration's secret store. Reapplying the blueprint preserves memberships.
@@ -60,9 +65,13 @@ and verify the table above. Leave the outpost assignment unchanged.
 3. Send the access token as a bearer token to `/search` with `format=json`.
    Verify a search succeeds and a request to Build Monitor is denied.
 
-The policy covers requests through Authentik. It does not enforce a LAN restriction
-or protect direct connections to the SearXNG container. Review internal callers
-and network access before issuing production credentials.
+### Retire an agent
+
+Disable the [service account](https://docs.goauthentik.io/users-sources/user/account-types/service-accounts/),
+revoke its app passwords and tokens, and terminate its sessions. Remove the
+stored secrets from the harness. Verify that new sign-ins and existing sessions fail.
+Keep the account in `ai-agents` while it exists. Removing it from the group
+also removes its exclusion from other apps.
 
 ## Configuration
 

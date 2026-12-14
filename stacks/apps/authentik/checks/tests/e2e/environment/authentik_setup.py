@@ -26,7 +26,7 @@ assert settings.DATABASES["default"]["NAME"] == "authentik_test"
 NATIVE_SLUGS = ("grafana", "ldap", "immich", "mealie", "vaultwarden", "forgejo", "kolibri",
                 "komga", "freshrss", "librechat", "openwebui", "paperless", "nextcloud")
 EXISTING = ("forward-auth", *NATIVE_SLUGS)
-USER_NAMES = ("human", "display", "both", "outsider", "legacy", "agent", "agent-human", "agent-tv")
+USER_NAMES = ("human", "display", "human-tv", "outsider", "legacy", "agent", "agent-human", "agent-tv")
 
 
 def seed():
@@ -100,12 +100,12 @@ def seed():
 def seed_previous_bindings():
     humans = Group.objects.create(name="homelab-users")
     displays = Group.objects.create(name="dashboard-clients")
-    for slug in ("searxng", "build-monitor"):
-        app = Application.objects.get(slug=slug)
-        PolicyBinding.objects.create(target=app, group=humans, order=10)
-        PolicyBinding.objects.create(target=app, group=displays, order=20, negate=slug == "searxng")
-    for app in Application.objects.filter(slug__in=EXISTING):
-        PolicyBinding.objects.create(target=app, group=displays, order=100, negate=True)
+    search = Application.objects.get(slug="searxng")
+    build = Application.objects.get(slug="build-monitor")
+    grafana = Application.objects.get(slug="grafana")
+    PolicyBinding.objects.create(target=search, group=humans, order=10)
+    PolicyBinding.objects.create(target=build, group=displays, order=20)
+    PolicyBinding.objects.create(target=grafana, group=displays, order=100, negate=True)
 
 
 def migrate():
@@ -121,7 +121,7 @@ def migrate():
     }
     users["human"].groups.add(human_group)
     users["display"].groups.add(display_group)
-    users["both"].groups.add(human_group, display_group)
+    users["human-tv"].groups.add(human_group, display_group)
     users["legacy"].groups.add(display_group)
     users["agent"].groups.add(agent_group)
     users["agent-human"].groups.add(agent_group, human_group)

@@ -80,8 +80,10 @@ def dashboard_access():
 def agent_access():
     agent = bearer_header(CONFIG["agent"])
     search = SEARCH + "/search?q=example&format=json"
+    response = fetch(opener(), search, headers=agent)
     return {
-        "search": page_result(fetch(opener(), search, headers=agent)),
+        "search": page_result(response),
+        "authorization_at_backend": response.headers.get("X-Test-Authorization"),
         "build": page_result(fetch(opener(), BUILD, headers=agent)),
         "other": page_result(fetch(opener(), OTHER, headers=agent)),
         "display": page_result(fetch(opener(), search, headers=bearer_header(CONFIG["display"]))),
