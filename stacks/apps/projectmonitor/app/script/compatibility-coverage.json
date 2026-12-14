@@ -190,6 +190,21 @@
         7
       ]
     },
+    "app/models/external_dependency.rb": {
+      "sha256": "3c77895b29874bb950b7ecfbe2bb0e67fc49df770ab9df1911fad514990427bd",
+      "lines": [
+        21,
+        25,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36
+      ]
+    },
     "app/models/github_project.rb": {
       "sha256": "90e94bbfd0912143b77784c81ba4b7e308c80f0368dc273776658a2dc1d29170",
       "lines": [

@@ -24,7 +24,7 @@ describe('GithubRefresh.init', function () {
     jasmine.Ajax.uninstall();
   });
 
-  describe("when the status is good", function () {
+  describe("when the status is none", function () {
     it("hides the github notification", function () {
       GithubRefresh.init();
       $(".github").show()
@@ -32,7 +32,7 @@ describe('GithubRefresh.init', function () {
       jasmine.clock().tick(30001);
       jasmine.Ajax.requests.mostRecent().response({
         status: 200,
-        responseText: "{\"status\": \"good\"}"
+        responseText: "{\"status\": \"none\"}"
       });
       expect($(".github")).toBeHidden();
     });

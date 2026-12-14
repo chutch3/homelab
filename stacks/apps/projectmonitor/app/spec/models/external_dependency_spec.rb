@@ -79,22 +79,27 @@ describe ExternalDependency, :type => :model do
   end
 
   context 'github status' do
-    it 'initialized an up status' do
-      allow_any_instance_of(SynchronousHttpRequester).to receive(:retrieve_content) {'{"status":"good","last_updated":"2013-01-15T20:03:16Z"}'}
+    it 'returns none when GitHub is operational' do
+      allow_any_instance_of(SynchronousHttpRequester)
+        .to receive(:retrieve_content)
+        .with('https://www.githubstatus.com/api/v2/status.json')
+        .and_return('{"status":{"indicator":"none"}}')
 
-      expect(ExternalDependency.github_status).to eq("{\"status\":\"good\",\"last_updated\":\"2013-01-15T20:03:16Z\"}")
+      expect(ExternalDependency.github_status).to eq('{"status":"none"}')
     end
 
-    it 'initialized a down status' do
-      allow_any_instance_of(SynchronousHttpRequester).to receive(:retrieve_content) {'{"status":"down","last_updated":"2013-01-15T20:03:16Z"}'}
+    it 'returns major when GitHub has a major outage' do
+      allow_any_instance_of(SynchronousHttpRequester)
+        .to receive(:retrieve_content)
+        .and_return('{"status":{"indicator":"major"}}')
 
-      expect(ExternalDependency.github_status).to eq("{\"status\":\"down\",\"last_updated\":\"2013-01-15T20:03:16Z\"}")
+      expect(ExternalDependency.github_status).to eq('{"status":"major"}')
     end
 
-    it 'initialized a unreachable status' do
+    it 'returns unreachable when the request fails' do
       allow_any_instance_of(SynchronousHttpRequester).to receive(:retrieve_content) { raise 'error' }
 
-      expect(ExternalDependency.github_status).to eq("{\"status\":\"unreachable\"}")
+      expect(ExternalDependency.github_status).to eq('{"status":"unreachable"}')
     end
   end
 

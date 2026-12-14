@@ -18,24 +18,22 @@ class ExternalDependency
     end
 
     def github_status
-      retrieve_nice_api_status 'https://status.github.com/api/status.json'
+      statuspage_status 'https://www.githubstatus.com/api/v2/status.json'
     end
 
     def rubygems_status
-      output = {}
-
-      begin
-        net_http_builder = NetHttpBuilder.new
-        response_body = SynchronousHttpRequester.new(net_http_builder).retrieve_content('https://pclby00q90vc.statuspage.io/api/v2/status.json')
-        output[:status] = extract_rubygems_status(response_body)
-      rescue StandardError => e
-        output[:status] = 'unreachable'
-      end
-
-      output.to_json
+      statuspage_status 'https://pclby00q90vc.statuspage.io/api/v2/status.json'
     end
 
     private
+
+    def statuspage_status(url)
+      requester = SynchronousHttpRequester.new(NetHttpBuilder.new)
+      response = JSON.parse(requester.retrieve_content(url))
+      { status: response.fetch('status').fetch('indicator') }.to_json
+    rescue StandardError
+      { status: 'unreachable' }.to_json
+    end
 
     def retrieve_nice_api_status url
       begin
@@ -49,10 +47,6 @@ class ExternalDependency
 
     def refresh_status(name)
       send("#{name}_status")
-    end
-
-    def extract_rubygems_status(response_body)
-      JSON.parse(response_body).fetch('status', {}).fetch('indicator', 'unreachable')
     end
   end
 end
