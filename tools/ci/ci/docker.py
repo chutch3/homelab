@@ -27,8 +27,10 @@ INSPECT_FORMAT = (
     '"Started":{{if .UpdateStatus}}{{json .UpdateStatus.StartedAt}}{{else}}null{{end}}}'
 )
 SERVICE_INSPECT = ["docker", "service", "inspect", "--format", INSPECT_FORMAT]
-RUNNING_TASKS = ["docker", "service", "ps", "--filter", "desired-state=running", "--format", '{"ID":{{json .ID}}}']
-TASK_INSPECT = ["docker", "inspect", "--format", '{"Service":{{json .ServiceID}},"Created":{{json .CreatedAt}}}']
+RUNNING_TASKS = ["docker", "service", "ps", "--filter", "desired-state=running",
+                 "--format", '{"ID":{{json .ID}}}']
+TASK_INSPECT = ["docker", "inspect", "--format",
+                '{"Service":{{json .ServiceID}},"Created":{{json .CreatedAt}}}']
 
 
 class ClusterUnreachable(Exception):
@@ -66,19 +68,22 @@ class Docker:
         # that prunes, so a service can vanish between the two reads. One missing
         # from the inspect keeps no stack rather than inheriting its neighbour's.
         inspected = {row["Name"]: row for row in self.inspect([row["Name"] for row in listed])}
-        updated = [name for name, row in inspected.items() if row.get("Started")]
-        ids = [task["ID"] for task in self._objects(RUNNING_TASKS + updated)] if updated else []
+        updated = [name for name, info in inspected.items() if info.get("Started")]
         created: dict[str, list[str]] = defaultdict(list)
-        for task in self._objects(TASK_INSPECT + ids) if ids else []:
-            created[task["Service"]].append(task["Created"])
-        return [
-            Service.from_row(
+        if updated:
+            ids = [task["ID"] for task in self._objects(RUNNING_TASKS + updated)]
+            if ids:
+                for task in self._objects(TASK_INSPECT + ids):
+                    created[task["Service"]].append(task["Created"])
+        services = []
+        for row in listed:
+            info = inspected.get(row["Name"], {})
+            services.append(Service.from_row(
                 name=row["Name"],
-                stack=inspected.get(row["Name"], {}).get("Stack") or "",
-                update=inspected.get(row["Name"], {}).get("Update", "none"),
-                started=inspected.get(row["Name"], {}).get("Started"),
-                created=tuple(created.get(inspected.get(row["Name"], {}).get("ID", ""), [])),
+                stack=info.get("Stack") or "",
+                update=info.get("Update", "none"),
+                started=info.get("Started"),
+                created=tuple(created.get(info.get("ID", ""), [])),
                 replicas=row["Replicas"],
-            )
-            for row in listed
-        ]
+            ))
+        return services
