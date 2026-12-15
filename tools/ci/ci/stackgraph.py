@@ -1,7 +1,7 @@
 """The stack dependency graph declared by ``x-homelab: {requires: [...]}``.
 
 Deploy order was the output of ``find``. It is now a topological sort of the
-declarations. :class:`StackTree` owns the filesystem; :class:`DependencyGraph`
+declarations. :class:`StackTree` owns the filesystem and git; :class:`DependencyGraph`
 holds the logic over whatever stacks it is handed, so it never touches either.
 
 Nothing here deploys — it only decides what order a deploy would use. The
@@ -19,6 +19,8 @@ from pathlib import Path
 import yaml
 
 from fsspec import AbstractFileSystem
+
+from ci.git import Git
 
 log = logging.getLogger(__name__)
 
@@ -73,18 +75,28 @@ class Stack:
 class StackTree:
     """Reads the stacks from their compose files, each parsed once per call."""
 
-    def __init__(self, filesystem: AbstractFileSystem, repo_root: str | Path = ".") -> None:
+    def __init__(
+        self, filesystem: AbstractFileSystem, git: Git, repo_root: str | Path = "."
+    ) -> None:
         """Create a tree over one repository's stacks.
 
         Args:
             filesystem: Where the compose files are found and read.
+            git: The repository, asked which files it tracks.
             repo_root: The repository the stack roots are relative to.
         """
         self._fs = filesystem
+        self._git = git
         self._root = Path(repo_root)
 
-    def stacks(self) -> dict[str, Stack]:
+    def stacks(self, *, include_untracked: bool = True) -> dict[str, Stack]:
         """The stacks on disk, by name.
+
+        Args:
+            include_untracked: False keeps only the stacks whose compose file git
+                tracks — what the next commit holds. The others are never read.
+                Tracked files are still read from disk, so unstaged edits count;
+                pre-commit stashes those before its hooks run.
 
         Returns:
             Each stack's parsed compose file and declarations.
@@ -97,6 +109,8 @@ class StackTree:
             for stack_root in STACK_ROOTS
             for p in self._fs.glob(f"{self._root / stack_root}/*/docker-compose.yml")
         }
+        if not include_untracked:
+            paths &= {self._root / p for p in self._git.tracked_files()}
         stacks: dict[str, Stack] = {}
         for path in sorted(paths):
             name = path.parent.name

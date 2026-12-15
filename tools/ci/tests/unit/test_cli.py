@@ -19,6 +19,7 @@ from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
 from ci.models import Project, SuiteKind, TestGroup, Tier
+from ci.git import GitError
 from ci.stackgraph import DependencyGraph, StackTree, UnresolvedGraph
 from ci.testing.filters import SelectionError
 
@@ -383,7 +384,7 @@ def test_check_stacks_command_should_check_stack_invariants(
 
     assert is_container_setup(container, os.path.abspath("."))
 
-    mock_stack_tree.stacks.assert_called_once_with()
+    mock_stack_tree.stacks.assert_called_once_with(include_untracked=False)
     mock_check_stacks.assert_called_once_with(
         mock_stack_tree.stacks.return_value, mock_dependency_graph, fake_ratchet
     )
@@ -404,11 +405,18 @@ def test_check_stacks_command_propagates_the_error(
     )
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        GitError("git ls-files failed: fatal: not a git repository", 128),
+        UnresolvedGraph("two stacks named dns: stacks/dns and stacks/apps/dns"),
+    ],
+    ids=["git-fails", "unreadable-tree"],
+)
 @patch("ci.cli.check_stacks")
 def test_check_stacks_command_reports_a_tree_it_cannot_read_and_exits_1(
-    mock_check_stacks, subject_with_args, mock_stack_tree, caplog
+    mock_check_stacks, subject_with_args, mock_stack_tree, caplog, error
 ):
-    error = UnresolvedGraph("two stacks named dns: stacks/dns and stacks/apps/dns")
     mock_stack_tree.stacks.side_effect = error
 
     result = subject_with_args(["ci", "check-stacks"])

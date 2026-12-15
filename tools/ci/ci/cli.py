@@ -15,6 +15,7 @@ from ci.apptests import SuiteRunner
 from ci.containers import Container
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
+from ci.git import GitError
 from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
@@ -106,8 +107,8 @@ def _cmd_check_stacks(
     ratchet: frozenset[str] = Provide[Container.ratchet],
 ) -> int:
     try:
-        stacks = tree.stacks()
-    except UnresolvedGraph as error:
+        stacks = tree.stacks(include_untracked=False)
+    except (UnresolvedGraph, GitError) as error:
         log.error("✗ %s", error)
         return 1
     return check_stacks(stacks, graph, ratchet)

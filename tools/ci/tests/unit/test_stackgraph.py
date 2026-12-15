@@ -8,12 +8,14 @@ everything that would read the tree goes through an in-memory filesystem.
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from unittest.mock import Mock
 
 import pytest
 from conftest import ROOT, TRAEFIK_LABEL, make_stack
 from fsspec import AbstractFileSystem
 
+from ci.git import Git
 from ci.stackgraph import (
     DependencyGraph,
     Stack,
@@ -161,8 +163,12 @@ class TestStackTree:
     """`StackTree` — reading and validating the declarations off the filesystem."""
 
     @pytest.fixture
-    def subject(self, filesystem):
-        return StackTree(filesystem, ROOT)
+    def git(self) -> Mock:
+        return Mock(spec=Git)
+
+    @pytest.fixture
+    def subject(self, filesystem, git):
+        return StackTree(filesystem, git, ROOT)
 
     def test_reads_the_declared_requires(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED)
@@ -178,6 +184,28 @@ class TestStackTree:
             f"{ROOT}/stacks/apps/paperless/docker-compose.yml", DECLARED.encode()
         )
         assert set(subject.stacks()) == {"monitoring", "paperless"}
+
+    def test_without_untracked_keeps_only_the_stacks_git_tracks(self, subject, filesystem, git):
+        self._seed(filesystem, paperless=DECLARED, companion=DECLARED)
+        git.tracked_files.return_value = {
+            PurePosixPath("README.md"),
+            PurePosixPath("stacks/apps/paperless/docker-compose.yml"),
+        }
+
+        assert set(subject.stacks(include_untracked=False)) == {"paperless"}
+
+    def test_without_untracked_never_reads_a_stack_git_does_not_track(
+        self, subject, filesystem, git
+    ):
+        self._seed(filesystem, paperless=DECLARED, companion="services: [unclosed\n")
+        git.tracked_files.return_value = {PurePosixPath("stacks/apps/paperless/docker-compose.yml")}
+        filesystem.read_text = Mock(wraps=filesystem.read_text)
+
+        subject.stacks(include_untracked=False)
+
+        filesystem.read_text.assert_called_once_with(
+            f"{ROOT}/stacks/apps/paperless/docker-compose.yml"
+        )
 
     def test_each_compose_file_is_read_exactly_once(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED, komga=DECLARED, kopia=DECLARED)

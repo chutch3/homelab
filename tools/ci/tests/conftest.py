@@ -12,6 +12,8 @@ so ``assert_called_with`` validates it; the filesystem is fsspec's in-memory one
 from __future__ import annotations
 
 import logging
+import subprocess
+import sys
 from pathlib import Path
 from typing import Generator
 from unittest.mock import Mock
@@ -108,6 +110,20 @@ def repo_container() -> Container:
     c = Container()
     c.config.repo_root.from_value(str(REPO_ROOT))
     return c
+
+
+def git(root: Path, *args: str) -> None:
+    """Run git in a throwaway repository, failing the test if git fails."""
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def run_ci(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run the real `ci` CLI as its own process against a repository."""
+    return subprocess.run(
+        [sys.executable, "-m", "ci.cli", *args, "--repo-root", str(root)],
+        capture_output=True,
+        text=True,
+    )
 
 
 def make_stack(name: str, text: str = "services: {}\n", requires: tuple[str, ...] = ()) -> Stack:
