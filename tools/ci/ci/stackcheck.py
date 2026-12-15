@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 from fsspec import AbstractFileSystem
-from ci.stackgraph import DependencyGraph, Stack, StackTree, UnresolvedGraph
+from ci.stackgraph import DependencyGraph, Stack, UnresolvedGraph
 
 log = logging.getLogger(__name__)
 
@@ -48,18 +48,17 @@ def load_ratchet(filesystem: AbstractFileSystem, repo_root: str | Path = ".") ->
 
 
 def check_stacks(
-    tree: StackTree, graph: DependencyGraph, without_healthcheck: frozenset[str]
+    stacks: dict[str, Stack], graph: DependencyGraph, without_healthcheck: frozenset[str]
 ) -> int:
-    """Every invariant, over one read of the tree. Non-zero names what failed."""
+    """Every invariant over these stacks. Non-zero names what failed."""
     try:
-        stacks = tree.stacks()
-        graph.resolve()
+        graph.resolve(stacks)
     except UnresolvedGraph as exc:
         log.error("✗ %s", exc)
         return 1
 
     problems = (
-        _report_undeclared(graph)
+        _report_undeclared(graph, stacks)
         | _report_bare(stacks, without_healthcheck)
         | _report_stale_ratchet(stacks, without_healthcheck)
     )
@@ -69,8 +68,8 @@ def check_stacks(
     return 0
 
 
-def _report_undeclared(graph: DependencyGraph) -> bool:
-    if not (missing := graph.undeclared()):
+def _report_undeclared(graph: DependencyGraph, stacks: dict[str, Stack]) -> bool:
+    if not (missing := graph.undeclared(stacks)):
         return False
     log.error("✗ dependencies visible in the compose file but not declared in x-homelab.requires:")
     for stack, requires in sorted(missing.items()):

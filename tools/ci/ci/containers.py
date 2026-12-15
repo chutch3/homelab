@@ -52,11 +52,11 @@ class Container(containers.DeclarativeContainer):
     idempotence = providers.Factory(IdempotenceCheck, commands=commands)
 
     stack_tree = providers.Singleton(
-        StackTree, filesystem=filesystem, repo_root=config.repo_root
+        StackTree, filesystem=filesystem, git=git, repo_root=config.repo_root
     )
-    graph = providers.Factory(DependencyGraph, tree=stack_tree)
+    graph = providers.Singleton(DependencyGraph)
     ratchet = providers.Factory(
         load_ratchet, filesystem=filesystem, repo_root=config.repo_root
     )
     docker = providers.Singleton(Docker, commands=commands)
-    planner = providers.Factory(DeployPlanner, graph=graph, docker=docker)
+    planner = providers.Factory(DeployPlanner, tree=stack_tree, graph=graph, docker=docker)

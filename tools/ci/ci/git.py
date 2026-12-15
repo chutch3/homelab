@@ -95,6 +95,20 @@ class Git:
         deleted = self._run_git("ls-files", "--deleted", "--", *pathspecs)
         return sorted(PurePosixPath(path) for path in set(present) - set(deleted))
 
+    def tracked_files(self) -> set[PurePosixPath]:
+        """List every file git tracks — what the next commit holds.
+
+        Includes committed files and newly added ones; leaves out untracked
+        files and files staged for deletion.
+
+        Returns:
+            Repo-relative paths.
+
+        Raises:
+            GitError: If git fails.
+        """
+        return {PurePosixPath(path) for path in self._run_git("ls-files", "--cached")}
+
     def changed_since(self, ref: str) -> list[PurePosixPath]:
         """List the files changed since this branch left a git ref.
 

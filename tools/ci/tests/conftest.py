@@ -12,6 +12,8 @@ so ``assert_called_with`` validates it; the filesystem is fsspec's in-memory one
 from __future__ import annotations
 
 import logging
+import subprocess
+import sys
 from pathlib import Path
 from typing import Generator
 from unittest.mock import Mock
@@ -22,9 +24,15 @@ from fsspec.implementations.memory import MemoryFileSystem
 from ci.adapters import CommandResult
 from ci.containers import Container
 from ci.ports import CommandRunner
+from ci.stackgraph import Stack
 
 ROOT = Path("/repo")
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Compose files shared across the stack tests.
+HEALTHY = 'services:\n    a:\n        healthcheck:\n            test: ["CMD", "true"]\n'
+BARE = "services:\n    a:\n        image: alpine\n"
+TRAEFIK_LABEL = 'services:\n    a:\n        deploy:\n            labels: ["traefik.enable=true"]\n'
 
 
 class FixedClock:
@@ -102,3 +110,22 @@ def repo_container() -> Container:
     c = Container()
     c.config.repo_root.from_value(str(REPO_ROOT))
     return c
+
+
+def git(root: Path, *args: str) -> None:
+    """Run git in a throwaway repository, failing the test if git fails."""
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def run_ci(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run the real `ci` CLI as its own process against a repository."""
+    return subprocess.run(
+        [sys.executable, "-m", "ci.cli", *args, "--repo-root", str(root)],
+        capture_output=True,
+        text=True,
+    )
+
+
+def make_stack(name: str, text: str = "services: {}\n", requires: tuple[str, ...] = ()) -> Stack:
+    """A parsed stack, as `StackTree` would hand one over."""
+    return Stack(name, ROOT / "stacks/apps" / name / "docker-compose.yml", text, requires)

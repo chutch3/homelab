@@ -18,11 +18,11 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
+from conftest import run_ci
 
 from ci.docker import SERVICE_LS
 
@@ -121,22 +121,13 @@ def compose_of(root: Path, stack: str) -> Path:
     return root / "stacks" / "apps" / stack / "docker-compose.yml"
 
 
-def ci(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run the real CLI as its own process, against the probe repo."""
-    return subprocess.run(
-        [sys.executable, "-m", "ci.cli", *args, "--repo-root", str(root)],
-        capture_output=True,
-        text=True,
-    )
-
-
 def plan_of(result: subprocess.CompletedProcess[str]) -> list[str]:
     return [" ".join(line.split()) for line in result.stdout.splitlines()]
 
 
 @pytest.mark.e2e
 def test_deploy_plans_every_stack_with_the_state_the_cluster_actually_holds(repo):
-    result = ci(repo, "plan")
+    result = run_ci(repo, "plan")
     assert result.returncode == 0, result.stderr
     assert plan_of(result) == [
         f"deploy {ABSENT} absent",
@@ -149,7 +140,7 @@ def test_deploy_plans_every_stack_with_the_state_the_cluster_actually_holds(repo
 @pytest.mark.e2e
 def test_deploy_leaves_a_converged_stack_out_of_the_work_a_re_run_would_do(repo):
     """Check I on deploy: what is already converged is not in the work to do."""
-    plan = json.loads(ci(repo, "plan", "--json").stdout)
+    plan = json.loads(run_ci(repo, "plan", "--json").stdout)
     assert [row for row in plan if row["action"] == "deploy"] == [
         {"stack": ABSENT, "state": "absent", "action": "deploy"},
         {"stack": PROBE, "state": "present", "action": "deploy"},
@@ -158,7 +149,7 @@ def test_deploy_leaves_a_converged_stack_out_of_the_work_a_re_run_would_do(repo)
 
 @pytest.mark.e2e
 def test_deploy_names_the_target_that_pulled_in_each_dependency(repo):
-    result = ci(repo, "plan", PROBE)
+    result = run_ci(repo, "plan", PROBE)
     assert result.returncode == 0, result.stderr
     assert plan_of(result) == [
         f"skip {OK} converged → required by {PROBE}",
@@ -169,5 +160,5 @@ def test_deploy_names_the_target_that_pulled_in_each_dependency(repo):
 @pytest.mark.e2e
 def test_deploy_leaves_the_cluster_exactly_as_it_found_it(repo):
     before = replicas()
-    ci(repo, "plan")
+    run_ci(repo, "plan")
     assert replicas() == before
