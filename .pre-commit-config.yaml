@@ -101,11 +101,13 @@ repos:
           - id: ansible-vault-check
             name: Check for unencrypted Ansible secrets
             entry: >-
-                bash -c 'for f in ansible/inventory/group_vars/*.yml; do
+                bash -c 'set -euo pipefail;
+                git ls-files -z ":(glob)ansible/inventory/group_vars/**/*.yml" |
+                while IFS= read -r -d "" f; do
                 [[ "$f" == *"secrets.yml" ]] && continue;
-                if grep -qE "^[^#]*(_token|_password):\s*\"[^{]" "$f" 2>/dev/null; then
+                if grep -qE "^[^#]*(_token|_password):\s*\"[^{]" "$f"; then
                 if ! grep -q "lookup\|env\|default" "$f"; then
-                echo "ERROR: $f may have unencrypted secrets!"; exit 1;
+                echo "ERROR: $f may have unencrypted secrets!" >&2; exit 1;
                 fi; fi; done'
             language: system
             pass_filenames: false
