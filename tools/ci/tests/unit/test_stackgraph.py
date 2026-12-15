@@ -1,9 +1,9 @@
 """Tests for the stack dependency graph (`ci plan`).
 
 The dangerous case is a false pass: an order that puts a stack before something
-it needs, or a declaration the tree does not actually satisfy. `resolve` and
-`cycle_members` are functions over plain mappings and are tested as such;
-everything that would read the tree goes through an in-memory filesystem.
+it needs, or a declaration the tree does not actually satisfy. The graph
+functions work over plain mappings and are tested as such; everything that
+would read the tree goes through an in-memory filesystem.
 """
 
 from __future__ import annotations
@@ -17,13 +17,13 @@ from fsspec import AbstractFileSystem
 
 from ci.git import Git
 from ci.stackgraph import (
-    DependencyGraph,
     Stack,
     StackTree,
     UnresolvedGraph,
-    cycle_members,
+    declared_edges,
+    deploy_order,
     required_by,
-    resolve,
+    undeclared,
 )
 
 ROUTED = {
@@ -41,49 +41,56 @@ def compose(**stacks: str) -> dict[str, str]:
     return {f"stacks/apps/{name}/docker-compose.yml": text for name, text in stacks.items()}
 
 
-def test_resolve_orders_every_stack_after_its_dependencies():
-    order = resolve(ROUTED)
+def test_deploy_order_orders_every_stack_after_its_dependencies():
+    order = deploy_order(ROUTED)
     assert order.index("reverse-proxy") < order.index("authentik") < order.index("paperless")
 
 
-def test_resolve_orders_the_whole_tree_when_no_targets_are_named():
-    assert set(resolve(ROUTED)) == set(ROUTED)
+def test_deploy_order_orders_the_whole_tree_when_no_targets_are_named():
+    assert set(deploy_order(ROUTED)) == set(ROUTED)
 
 
-def test_resolve_pulls_in_only_a_targets_own_dependencies():
-    assert resolve(ROUTED, targets=["authentik"]) == ["reverse-proxy", "authentik"]
+def test_deploy_order_pulls_in_only_a_targets_own_dependencies():
+    assert deploy_order(ROUTED, targets=["authentik"]) == ["reverse-proxy", "authentik"]
 
 
-def test_resolve_orders_independent_stacks_alphabetically():
-    assert resolve({"beta": [], "alpha": [], "gamma": []}) == ["alpha", "beta", "gamma"]
+def test_deploy_order_orders_independent_stacks_alphabetically():
+    assert deploy_order({"beta": [], "alpha": [], "gamma": []}) == ["alpha", "beta", "gamma"]
 
 
-def test_resolve_is_deterministic():
+def test_deploy_order_is_deterministic():
     graph = {"d": ["a"], "c": ["a"], "b": ["c", "d"], "a": []}
-    assert resolve(graph) == resolve(graph)
+    assert deploy_order(graph) == deploy_order(graph)
 
 
-def test_resolve_fails_naming_both_ends_of_a_dependency_that_does_not_exist():
+def test_deploy_order_fails_naming_both_ends_of_a_dependency_that_does_not_exist():
     with pytest.raises(UnresolvedGraph) as exc:
-        resolve({"paperless": ["ghost-stack"]})
+        deploy_order({"paperless": ["ghost-stack"]})
     assert "paperless requires ghost-stack" in str(exc.value)
 
 
-def test_resolve_fails_naming_a_target_that_does_not_exist():
+def test_deploy_order_fails_naming_a_target_that_does_not_exist():
     with pytest.raises(UnresolvedGraph, match="no such stack: ghost-stack"):
-        resolve(ROUTED, targets=["ghost-stack"])
+        deploy_order(ROUTED, targets=["ghost-stack"])
 
 
-def test_resolve_reports_a_cycle_naming_its_members_and_nothing_else():
+def test_deploy_order_reports_a_cycle_naming_its_members_and_nothing_else():
     with pytest.raises(UnresolvedGraph) as exc:
-        resolve(CYCLE)
+        deploy_order(CYCLE)
     assert str(exc.value) == "dependency cycle among: authentik, paperless"
 
 
-def test_resolve_treats_a_stack_requiring_itself_as_a_cycle():
+def test_deploy_order_treats_a_stack_requiring_itself_as_a_cycle():
     with pytest.raises(UnresolvedGraph) as exc:
-        resolve({"loop": ["loop"]})
+        deploy_order({"loop": ["loop"]})
     assert str(exc.value) == "dependency cycle among: loop"
+
+
+def test_deploy_order_fails_on_a_cycle_its_targets_do_not_touch():
+    """A broken graph is broken for every target, as a dangling dependency already is."""
+    with pytest.raises(UnresolvedGraph) as exc:
+        deploy_order({**CYCLE, "standalone": []}, targets=["standalone"])
+    assert str(exc.value) == "dependency cycle among: authentik, paperless"
 
 
 def test_required_by_attributes_a_dependency_to_the_target_that_named_it():
@@ -105,7 +112,7 @@ def test_required_by_never_makes_a_target_its_own_dependency():
     assert "paperless" not in required_by(ROUTED, ["paperless"])
 
 
-def test_required_by_rejects_a_dangling_edge_exactly_as_resolve_does():
+def test_required_by_rejects_a_dangling_edge_exactly_as_deploy_order_does():
     """Both walk the same declarations, so both must refuse the same broken ones."""
     with pytest.raises(UnresolvedGraph, match="paperless requires ghost-stack"):
         required_by({"paperless": ["ghost-stack"]}, ["paperless"])
@@ -116,12 +123,26 @@ def test_required_by_rejects_a_target_that_does_not_exist():
         required_by(ROUTED, ["ghost-stack"])
 
 
-def test_required_by_survives_a_cycle_rather_than_looping_forever():
-    assert required_by(CYCLE, ["komga"]) == {"authentik": ["komga"], "paperless": ["komga"]}
+def test_required_by_rejects_a_cycle_exactly_as_deploy_order_does():
+    with pytest.raises(UnresolvedGraph) as exc:
+        required_by(CYCLE, ["komga"])
+    assert str(exc.value) == "dependency cycle among: authentik, paperless"
 
 
-def test_cycle_members_names_only_the_cycle_not_the_stacks_it_blocks():
-    assert cycle_members(CYCLE, sorted(CYCLE)) == ["authentik", "paperless"]
+def test_declared_edges_are_each_stacks_declared_requires():
+    stacks = {
+        "paperless": make_stack("paperless", requires=("reverse-proxy",)),
+        "reverse-proxy": make_stack("reverse-proxy"),
+    }
+    assert declared_edges(stacks) == {"paperless": ["reverse-proxy"], "reverse-proxy": []}
+
+
+def test_undeclared_reports_only_the_stacks_with_a_gap():
+    stacks = {
+        "paperless": make_stack("paperless", DECLARED, requires=("reverse-proxy",)),
+        "komga": make_stack("komga", TRAEFIK_LABEL),
+    }
+    assert undeclared(stacks) == {"komga": {"reverse-proxy"}}
 
 
 class TestStack:
@@ -245,60 +266,20 @@ class TestStackTree:
             filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
 
 
-class TestDependencyGraph:
-    """`DependencyGraph` — the graph over a set of stacks."""
-
-    @pytest.fixture
-    def subject(self) -> DependencyGraph:
-        return DependencyGraph()
-
-    def test_edges_are_the_declarations(self, subject):
-        stacks = {
-            "paperless": make_stack("paperless", requires=("reverse-proxy",)),
-            "reverse-proxy": make_stack("reverse-proxy"),
-        }
-        assert subject.edges(stacks) == {"paperless": ["reverse-proxy"], "reverse-proxy": []}
-
-    def test_undeclared_reports_only_the_stacks_with_a_gap(self, subject):
-        stacks = {
-            "paperless": make_stack("paperless", DECLARED, requires=("reverse-proxy",)),
-            "komga": make_stack("komga", TRAEFIK_LABEL),
-        }
-        assert subject.undeclared(stacks) == {"komga": {"reverse-proxy"}}
-
-    def test_resolves_in_dependency_order(self, subject):
-        stacks = {
-            "paperless": make_stack("paperless", requires=("reverse-proxy",)),
-            "reverse-proxy": make_stack("reverse-proxy"),
-        }
-        assert subject.resolve(stacks) == ["reverse-proxy", "paperless"]
-
-    def test_a_target_pulls_in_its_dependencies(self, subject):
-        stacks = {
-            "paperless": make_stack("paperless", requires=("reverse-proxy",)),
-            "komga": make_stack("komga", requires=("reverse-proxy",)),
-            "reverse-proxy": make_stack("reverse-proxy"),
-        }
-        assert subject.resolve(stacks, ["paperless"]) == ["reverse-proxy", "paperless"]
-
-
 class TestThisRepo:
     """The declarations in the tree itself, against the real filesystem."""
-
-    @pytest.fixture
-    def subject(self, repo_container):
-        return repo_container.graph()
 
     @pytest.fixture
     def stacks(self, repo_container) -> dict[str, Stack]:
         return repo_container.stack_tree().stacks()
 
-    def test_every_stack_in_the_tree_resolves_in_dependency_order(self, subject, stacks):
-        order = subject.resolve(stacks)
+    def test_every_stack_in_the_tree_resolves_in_dependency_order(self, stacks):
+        edges = declared_edges(stacks)
+        order = deploy_order(edges)
         assert len(order) == len(stacks)
-        for stack, requires in subject.edges(stacks).items():
+        for stack, requires in edges.items():
             for dependency in requires:
                 assert order.index(dependency) < order.index(stack)
 
-    def test_every_dependency_the_tree_reveals_is_declared(self, subject, stacks):
-        assert subject.undeclared(stacks) == {}
+    def test_every_dependency_the_tree_reveals_is_declared(self, stacks):
+        assert undeclared(stacks) == {}

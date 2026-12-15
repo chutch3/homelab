@@ -6,10 +6,8 @@ import pytest
 from conftest import BARE, HEALTHY, ROOT, TRAEFIK_LABEL, make_stack
 
 from ci.stackcheck import RATCHET_FILE, check_stacks, load_ratchet, parse_ratchet
-from ci.stackgraph import DependencyGraph, Stack
+from ci.stackgraph import Stack
 
-
-# ── the verdict ──────────────────────────────────────────────────────────────
 
 def test_check_stacks_passes_stacks_that_resolve_declare_and_report_readiness(caplog):
     paperless = make_stack("paperless", TRAEFIK_LABEL, requires=("reverse-proxy",))
@@ -28,8 +26,6 @@ def test_check_stacks_fails_on_an_unresolvable_graph_before_looking_for_gaps(cap
     assert check(make_stack("gamarr", "services: {}\n", requires=("romm",))) == 1
     assert "gamarr requires romm" in caplog.text
 
-
-# ── the healthcheck rule ─────────────────────────────────────────────────────
 
 def test_check_stacks_names_a_stack_with_no_healthcheck(caplog):
     assert check(make_stack("newcomer", BARE)) == 1
@@ -56,8 +52,6 @@ def test_check_stacks_still_fails_a_stack_the_ratchet_does_not_name(caplog):
     assert "newcomer" in caplog.text and "    legacy" not in caplog.text
 
 
-# ── the ratchet keeps itself honest ─────────────────────────────────────────
-
 def test_check_stacks_fails_a_ratchet_naming_a_stack_that_has_gained_a_healthcheck(caplog):
     """A name left on the list after the fact hides the next regression."""
     assert check(make_stack("reformed", HEALTHY), ratchet=frozenset({"reformed"})) == 1
@@ -75,8 +69,6 @@ def test_check_stacks_says_which_names_to_delete_from_the_ratchet(caplog):
     assert RATCHET_FILE in caplog.text
     assert "reformed" in caplog.text and "deleted-stack" in caplog.text
 
-
-# ── the ratchet file ─────────────────────────────────────────────────────────
 
 def test_load_ratchet_reads_the_file_at_the_repo_root(filesystem):
     filesystem.pipe_file(f"{ROOT}/{RATCHET_FILE}", b"without_healthcheck:\n  - komga\n")
@@ -103,4 +95,4 @@ def test_parse_ratchet_refuses_anything_that_is_not_a_list_of_names(text):
 
 
 def check(*stacks: Stack, ratchet: frozenset[str] = frozenset()) -> int:
-    return check_stacks({s.name: s for s in stacks}, DependencyGraph(), ratchet)
+    return check_stacks({s.name: s for s in stacks}, ratchet)
