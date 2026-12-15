@@ -5,7 +5,7 @@ version: "3.9"
 
 services:
     emby:
-        image: emby/embyserver:4.10.0.5
+        image: emby/embyserver:4.11.0.24
         container_name: embyserver
         environment:
             - UID=0
