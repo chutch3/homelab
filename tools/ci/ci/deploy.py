@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ci.docker import ClusterUnreachable, Docker
-from ci.stackgraph import DependencyGraph, UnresolvedGraph
+from ci.stackgraph import DependencyGraph, StackTree, UnresolvedGraph
 from ci.stackstate import StackState, stack_states
 
 log = logging.getLogger(__name__)
@@ -62,16 +62,18 @@ class PlanRow:
 
 
 class DeployPlanner:
-    def __init__(self, graph: DependencyGraph, docker: Docker) -> None:
+    def __init__(self, tree: StackTree, graph: DependencyGraph, docker: Docker) -> None:
+        self._tree = tree
         self._graph = graph
         self._docker = docker
 
     def rows(self, targets: list[str] | None = None) -> list[PlanRow]:
-        order = self._graph.resolve(targets)
+        stacks = self._tree.stacks()
+        order = self._graph.resolve(stacks, targets)
         states = stack_states(self._docker.services())
         # A full plan has no target to attribute anything to: nothing in it was
         # named, so nothing in it is redeployed for having been asked for.
-        pulled_in = self._graph.required_by(targets) if targets else {}
+        pulled_in = self._graph.required_by(stacks, targets) if targets else {}
         named = set(targets or ())
         rows = []
         for stack in order:

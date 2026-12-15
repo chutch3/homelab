@@ -19,7 +19,7 @@ from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
 from ci.models import Project, SuiteKind, TestGroup, Tier
-from ci.stackgraph import DependencyGraph, StackTree
+from ci.stackgraph import DependencyGraph, StackTree, UnresolvedGraph
 from ci.testing.filters import SelectionError
 
 
@@ -378,16 +378,14 @@ def test_check_stacks_command_should_check_stack_invariants(
     mock_dependency_graph,
     fake_ratchet,
 ):
-    mock_stack_tree.return_value = "mock_tree"
-    mock_dependency_graph.return_value = "mock_graph"
-
     result = subject_with_args(["ci", "check-stacks"])
     assert result == 0
 
     assert is_container_setup(container, os.path.abspath("."))
 
+    mock_stack_tree.stacks.assert_called_once_with()
     mock_check_stacks.assert_called_once_with(
-        mock_stack_tree, mock_dependency_graph, fake_ratchet
+        mock_stack_tree.stacks.return_value, mock_dependency_graph, fake_ratchet
     )
 
 
@@ -402,8 +400,22 @@ def test_check_stacks_command_propagates_the_error(
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "check-stacks"])
     mock_check_stacks.assert_called_once_with(
-        mock_stack_tree, mock_dependency_graph, fake_ratchet
+        mock_stack_tree.stacks.return_value, mock_dependency_graph, fake_ratchet
     )
+
+
+@patch("ci.cli.check_stacks")
+def test_check_stacks_command_reports_a_tree_it_cannot_read_and_exits_1(
+    mock_check_stacks, subject_with_args, mock_stack_tree, caplog
+):
+    error = UnresolvedGraph("two stacks named dns: stacks/dns and stacks/apps/dns")
+    mock_stack_tree.stacks.side_effect = error
+
+    result = subject_with_args(["ci", "check-stacks"])
+
+    assert result == 1
+    assert caplog.messages == [f"✗ {error}"]
+    mock_check_stacks.assert_not_called()
 
 
 def is_container_setup(container, expected_repo_root: str):

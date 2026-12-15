@@ -22,9 +22,15 @@ from fsspec.implementations.memory import MemoryFileSystem
 from ci.adapters import CommandResult
 from ci.containers import Container
 from ci.ports import CommandRunner
+from ci.stackgraph import Stack
 
 ROOT = Path("/repo")
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Compose files shared across the stack tests.
+HEALTHY = 'services:\n    a:\n        healthcheck:\n            test: ["CMD", "true"]\n'
+BARE = "services:\n    a:\n        image: alpine\n"
+TRAEFIK_LABEL = 'services:\n    a:\n        deploy:\n            labels: ["traefik.enable=true"]\n'
 
 
 class FixedClock:
@@ -102,3 +108,8 @@ def repo_container() -> Container:
     c = Container()
     c.config.repo_root.from_value(str(REPO_ROOT))
     return c
+
+
+def make_stack(name: str, text: str = "services: {}\n", requires: tuple[str, ...] = ()) -> Stack:
+    """A parsed stack, as `StackTree` would hand one over."""
+    return Stack(name, ROOT / "stacks/apps" / name / "docker-compose.yml", text, requires)

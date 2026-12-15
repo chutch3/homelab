@@ -2,7 +2,7 @@
 
 Deploy order was the output of ``find``. It is now a topological sort of the
 declarations. :class:`StackTree` owns the filesystem; :class:`DependencyGraph`
-holds the logic and takes the tree, so its tests never touch disk.
+holds the logic over whatever stacks it is handed, so it never touches either.
 
 Nothing here deploys — it only decides what order a deploy would use. The
 invariants over the tree live in :mod:`ci.stackcheck`.
@@ -71,36 +71,41 @@ class Stack:
 
 
 class StackTree:
-    """Reads the stacks out of the working tree, each compose file parsed once.
-
-    Once per *tree*, not once per call: a plan asks for the order and then for
-    what pulled each stack in, and `ci check-stacks` asks three questions. Each is
-    a fresh read without this, which is 54 compose files parsed three times.
-    The tree is built per invocation, so it never outlives the working copy.
-    """
+    """Reads the stacks from their compose files, each parsed once per call."""
 
     def __init__(self, filesystem: AbstractFileSystem, repo_root: str | Path = ".") -> None:
+        """Create a tree over one repository's stacks.
+
+        Args:
+            filesystem: Where the compose files are found and read.
+            repo_root: The repository the stack roots are relative to.
+        """
         self._fs = filesystem
         self._root = Path(repo_root)
-        self._stacks: dict[str, Stack] | None = None
 
     def stacks(self) -> dict[str, Stack]:
-        if self._stacks is None:
-            self._stacks = self._read()
-        return self._stacks
+        """The stacks on disk, by name.
 
-    def _read(self) -> dict[str, Stack]:
+        Returns:
+            Each stack's parsed compose file and declarations.
+
+        Raises:
+            UnresolvedGraph: If two stacks share a name or a declaration is malformed.
+        """
+        paths = {
+            Path(p)
+            for stack_root in STACK_ROOTS
+            for p in self._fs.glob(f"{self._root / stack_root}/*/docker-compose.yml")
+        }
         stacks: dict[str, Stack] = {}
-        for stack_root in STACK_ROOTS:
-            pattern = f"{self._root / stack_root}/*/docker-compose.yml"
-            for path in sorted(Path(p) for p in self._fs.glob(pattern)):
-                name = path.parent.name
-                if name in stacks:
-                    raise UnresolvedGraph(
-                        f"two stacks named {name}: {stacks[name].path} and {path}"
-                    )
-                text = self._fs.read_text(str(path))
-                stacks[name] = Stack(name, path, text, self._declared(name, text))
+        for path in sorted(paths):
+            name = path.parent.name
+            if name in stacks:
+                raise UnresolvedGraph(
+                    f"two stacks named {name}: {stacks[name].path} and {path}"
+                )
+            text = self._fs.read_text(str(path))
+            stacks[name] = Stack(name, path, text, self._declared(name, text))
         return stacks
 
     def _declared(self, name: str, compose_text: str) -> tuple[str, ...]:
@@ -141,30 +146,21 @@ class StackTree:
 class DependencyGraph:
     """Deploy order over the declarations, and what the declarations are missing."""
 
-    def __init__(
-        self,
-        tree: StackTree,
-    ) -> None:
-        self._tree = tree
-
-    def stacks(self) -> dict[str, Stack]:
-        return self._tree.stacks()
-
-    def edges(self) -> dict[str, list[str]]:
+    def edges(self, stacks: dict[str, Stack]) -> dict[str, list[str]]:
         """Stack name -> declared requires."""
-        return {name: list(stack.requires) for name, stack in self.stacks().items()}
+        return {name: list(stack.requires) for name, stack in stacks.items()}
 
-    def undeclared(self) -> dict[str, set[str]]:
+    def undeclared(self, stacks: dict[str, Stack]) -> dict[str, set[str]]:
         """Stacks whose compose reveals a dependency they do not declare."""
-        return {n: s.undeclared for n, s in self.stacks().items() if s.undeclared}
+        return {n: s.undeclared for n, s in stacks.items() if s.undeclared}
 
-    def resolve(self, targets: list[str] | None = None) -> list[str]:
+    def resolve(self, stacks: dict[str, Stack], targets: list[str] | None = None) -> list[str]:
         """Deploy order: every stack after all of its dependencies."""
-        return resolve(self.edges(), targets)
+        return resolve(self.edges(stacks), targets)
 
-    def required_by(self, targets: list[str]) -> dict[str, list[str]]:
+    def required_by(self, stacks: dict[str, Stack], targets: list[str]) -> dict[str, list[str]]:
         """For each stack a target pulls in, the targets that reach it."""
-        return required_by(self.edges(), targets)
+        return required_by(self.edges(stacks), targets)
 
 
 def _declared_edges(

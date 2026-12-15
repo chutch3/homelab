@@ -11,10 +11,11 @@ from __future__ import annotations
 from unittest.mock import Mock
 
 import pytest
-from conftest import ROOT
+from conftest import ROOT, TRAEFIK_LABEL, make_stack
 from fsspec import AbstractFileSystem
 
 from ci.stackgraph import (
+    DependencyGraph,
     Stack,
     StackTree,
     UnresolvedGraph,
@@ -29,7 +30,6 @@ ROUTED = {
     "paperless": ["reverse-proxy", "authentik"],
 }
 
-TRAEFIK_LABEL = 'services:\n    a:\n        deploy:\n            labels: ["traefik.enable=true"]\n'
 DECLARED = "x-homelab:\n    requires: [reverse-proxy]\n" + TRAEFIK_LABEL
 CYCLE = {"authentik": ["paperless"], "paperless": ["authentik"], "komga": ["authentik"]}
 
@@ -129,31 +129,31 @@ class TestStack:
         return Stack(name, ROOT / name / "docker-compose.yml", text, requires)
 
     def test_a_traefik_router_implies_the_reverse_proxy(self):
-        assert self._stack("paperless", TRAEFIK_LABEL).inferred == {"reverse-proxy"}
+        assert make_stack("paperless", TRAEFIK_LABEL).inferred == {"reverse-proxy"}
 
     def test_no_traefik_router_implies_nothing(self):
-        assert self._stack("kopia", "image: kopia/kopia").inferred == set()
+        assert make_stack("kopia", "image: kopia/kopia").inferred == set()
 
     def test_a_forward_auth_middleware_implies_authentik(self):
         text = '- "traefik.http.routers.tor.middlewares=authentik@swarm"'
-        assert self._stack("tor-browser", text).inferred == {"authentik"}
+        assert make_stack("tor-browser", text).inferred == {"authentik"}
 
     def test_an_oidc_issuer_on_the_auth_host_implies_authentik(self):
         text = "- OIDC_CONFIGURATION_URL=https://auth.${BASE_DOMAIN}/x"
-        assert self._stack("mealie", text).inferred == {"authentik"}
+        assert make_stack("mealie", text).inferred == {"authentik"}
 
     def test_a_stack_never_infers_a_dependency_on_itself(self):
         text = TRAEFIK_LABEL + "\n- AUTHENTIK_HOST=https://auth.${BASE_DOMAIN}"
-        assert self._stack("authentik", text).inferred == {"reverse-proxy"}
-        assert self._stack("reverse-proxy", text).inferred == {"authentik"}
+        assert make_stack("authentik", text).inferred == {"reverse-proxy"}
+        assert make_stack("reverse-proxy", text).inferred == {"authentik"}
 
     def test_undeclared_is_what_it_reveals_minus_what_it_declares(self):
-        stack = self._stack("paperless", TRAEFIK_LABEL, requires=("reverse-proxy",))
+        stack = make_stack("paperless", TRAEFIK_LABEL, requires=("reverse-proxy",))
         assert stack.undeclared == set()
 
     def test_undeclared_names_the_gap(self):
         text = TRAEFIK_LABEL + '\n- "traefik.http.routers.p.middlewares=authentik@swarm"'
-        stack = self._stack("paperless", text, requires=("reverse-proxy",))
+        stack = make_stack("paperless", text, requires=("reverse-proxy",))
         assert stack.undeclared == {"authentik"}
 
 
@@ -163,10 +163,6 @@ class TestStackTree:
     @pytest.fixture
     def subject(self, filesystem):
         return StackTree(filesystem, ROOT)
-
-    def _seed(self, filesystem: AbstractFileSystem, **stacks: str) -> None:
-        for rel, text in compose(**stacks).items():
-            filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
 
     def test_reads_the_declared_requires(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED)
@@ -190,15 +186,6 @@ class TestStackTree:
         reads = [c.args[0] for c in filesystem.read_text.call_args_list]
         assert sorted(reads) == sorted(set(reads))
         assert len(reads) == 3
-
-    def test_stacks_asking_again_does_not_re_read_the_tree(self, subject, filesystem):
-        """Callers ask several questions of one tree; the disk is read for the first."""
-        self._seed(filesystem, paperless=DECLARED, komga=DECLARED, kopia=DECLARED)
-        filesystem.read_text = Mock(wraps=filesystem.read_text)
-        subject.stacks()
-        subject.stacks()
-        subject.stacks()
-        assert filesystem.read_text.call_count == 3
 
     def test_a_name_used_in_both_roots_fails_rather_than_shadowing(self, subject, filesystem):
         filesystem.pipe_file(f"{ROOT}/stacks/dns/docker-compose.yml", DECLARED.encode())
@@ -225,34 +212,46 @@ class TestStackTree:
         assert str(exc.value).startswith("paperless: ")
         assert expected in str(exc.value)
 
-
-class TestDependencyGraph:
-    """`DependencyGraph` — the graph over the tree."""
-
-    @pytest.fixture
-    def subject(self, container):
-        return container.graph()
-
     def _seed(self, filesystem: AbstractFileSystem, **stacks: str) -> None:
         for rel, text in compose(**stacks).items():
             filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
 
-    def test_edges_are_the_declarations(self, subject, filesystem):
-        self._seed(filesystem, paperless=DECLARED, **{"reverse-proxy": TRAEFIK_LABEL})
-        assert subject.edges() == {"paperless": ["reverse-proxy"], "reverse-proxy": []}
 
-    def test_undeclared_reports_only_the_stacks_with_a_gap(self, subject, filesystem):
-        self._seed(filesystem, paperless=DECLARED, komga=TRAEFIK_LABEL)
-        assert subject.undeclared() == {"komga": {"reverse-proxy"}}
+class TestDependencyGraph:
+    """`DependencyGraph` — the graph over a set of stacks."""
 
-    def test_resolves_in_dependency_order(self, subject, filesystem):
-        self._seed(filesystem, paperless=DECLARED, **{"reverse-proxy": "services: {}\n"})
-        assert subject.resolve() == ["reverse-proxy", "paperless"]
+    @pytest.fixture
+    def subject(self) -> DependencyGraph:
+        return DependencyGraph()
 
-    def test_a_target_pulls_in_its_dependencies(self, subject, filesystem):
-        self._seed(filesystem, paperless=DECLARED, komga=DECLARED,
-                   **{"reverse-proxy": "services: {}\n"})
-        assert subject.resolve(["paperless"]) == ["reverse-proxy", "paperless"]
+    def test_edges_are_the_declarations(self, subject):
+        stacks = {
+            "paperless": make_stack("paperless", requires=("reverse-proxy",)),
+            "reverse-proxy": make_stack("reverse-proxy"),
+        }
+        assert subject.edges(stacks) == {"paperless": ["reverse-proxy"], "reverse-proxy": []}
+
+    def test_undeclared_reports_only_the_stacks_with_a_gap(self, subject):
+        stacks = {
+            "paperless": make_stack("paperless", DECLARED, requires=("reverse-proxy",)),
+            "komga": make_stack("komga", TRAEFIK_LABEL),
+        }
+        assert subject.undeclared(stacks) == {"komga": {"reverse-proxy"}}
+
+    def test_resolves_in_dependency_order(self, subject):
+        stacks = {
+            "paperless": make_stack("paperless", requires=("reverse-proxy",)),
+            "reverse-proxy": make_stack("reverse-proxy"),
+        }
+        assert subject.resolve(stacks) == ["reverse-proxy", "paperless"]
+
+    def test_a_target_pulls_in_its_dependencies(self, subject):
+        stacks = {
+            "paperless": make_stack("paperless", requires=("reverse-proxy",)),
+            "komga": make_stack("komga", requires=("reverse-proxy",)),
+            "reverse-proxy": make_stack("reverse-proxy"),
+        }
+        assert subject.resolve(stacks, ["paperless"]) == ["reverse-proxy", "paperless"]
 
 
 class TestThisRepo:
@@ -262,12 +261,16 @@ class TestThisRepo:
     def subject(self, repo_container):
         return repo_container.graph()
 
-    def test_every_stack_in_the_tree_resolves_in_dependency_order(self, subject):
-        order = subject.resolve()
-        assert len(order) == len(subject.stacks())
-        for stack, requires in subject.edges().items():
+    @pytest.fixture
+    def stacks(self, repo_container) -> dict[str, Stack]:
+        return repo_container.stack_tree().stacks()
+
+    def test_every_stack_in_the_tree_resolves_in_dependency_order(self, subject, stacks):
+        order = subject.resolve(stacks)
+        assert len(order) == len(stacks)
+        for stack, requires in subject.edges(stacks).items():
             for dependency in requires:
                 assert order.index(dependency) < order.index(stack)
 
-    def test_every_dependency_the_tree_reveals_is_declared(self, subject):
-        assert subject.undeclared() == {}
+    def test_every_dependency_the_tree_reveals_is_declared(self, subject, stacks):
+        assert subject.undeclared(stacks) == {}
