@@ -1,6 +1,6 @@
 [project]
 name = "homelab"
-version = "3.37.0"
+version = "3.38.0"
 description = ""
 authors = [{name = "Cody Hutchens"}]
 license = {text = "MIT"}

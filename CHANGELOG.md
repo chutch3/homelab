@@ -2,6 +2,24 @@
 
 <!-- version list -->
 
+## v3.38.0 (2026-12-15)
+
+### Bug Fixes
+
+- **ci**: Judge only what is being committed in whole-tree pre-commit hooks
+  ([`93937f8`](https://github.com/chutch3/homelab/commit/93937f87166de90a97e52f88becf7883ca747140))
+
+### Chores
+
+- **emby,downloads**: Bump emby to 4.11.0.24 and kenku to v0.39.5
+  ([`15b99c6`](https://github.com/chutch3/homelab/commit/15b99c67471bb4c66620f24381b0ab7897bcee37))
+
+### Features
+
+- **authentik**: Grant AI agents access to SearXNG
+  ([`4394895`](https://github.com/chutch3/homelab/commit/4394895c50a1b05ac4b32b9da952117e03255012))
+
+
 ## v3.37.0 (2026-12-14)
 
 ### Bug Fixes
