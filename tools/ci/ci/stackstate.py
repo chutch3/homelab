@@ -30,7 +30,7 @@ class StackState(Enum):
 
 
 @dataclass(frozen=True)
-class Service:
+class ServiceState:
     """One service as the cluster reports it, and what that means for a deploy."""
 
     name: str
@@ -53,7 +53,7 @@ class Service:
         update: str = "none",
         started: str | None = None,
         created: tuple[str, ...] = (),
-    ) -> "Service":
+    ) -> "ServiceState":
         """An unreadable replicas column counts as no evidence, not as zero."""
         match = REPLICAS.match(replicas)
         return cls(
@@ -84,9 +84,9 @@ class Service:
         return self.started is None or all(c >= self.started for c in self.created)
 
 
-def stack_states(services: list[Service]) -> dict[str, StackState]:
+def stack_states(services: list[ServiceState]) -> dict[str, StackState]:
     """Each deployed stack's state. A stack absent from the map was never deployed."""
-    owned: dict[str, list[Service]] = defaultdict(list)
+    owned: dict[str, list[ServiceState]] = defaultdict(list)
     for service in services:
         if service.stack:
             owned[service.stack].append(service)

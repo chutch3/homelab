@@ -2,7 +2,7 @@ import logging
 from dataclasses import replace
 from pathlib import PurePosixPath
 
-from ci.models import Project, Tier
+from ci.models import TestProject, Tier
 
 log = logging.getLogger(__name__)
 
@@ -13,7 +13,7 @@ class SelectionError(Exception):
     """The request can't select anything sensible: an error, not an empty run."""
 
 
-def by_path(projects: list[Project], path: PurePosixPath | None) -> list[Project]:
+def by_path(projects: list[TestProject], path: PurePosixPath | None) -> list[TestProject]:
     """Select the projects a path points at.
 
     Args:
@@ -35,7 +35,7 @@ def by_path(projects: list[Project], path: PurePosixPath | None) -> list[Project
     raise SelectionError(f"no projects at {path}")
 
 
-def by_tier(projects: list[Project], tier: Tier | None) -> list[Project]:
+def by_tier(projects: list[TestProject], tier: Tier | None) -> list[TestProject]:
     """Narrow each project's suites to the requested tiers.
 
     Without a tier, each suite runs its untiered group if it has one (a JS

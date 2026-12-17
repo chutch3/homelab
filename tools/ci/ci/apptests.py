@@ -4,7 +4,7 @@ import logging
 import subprocess
 from pathlib import Path
 
-from ci.models import Project, SuiteKind, Tier
+from ci.models import SuiteKind, TestProject, Tier
 from ci.testing.language import Language
 
 log = logging.getLogger(__name__)
@@ -19,7 +19,7 @@ class SuiteRunner:
 
     def run(
         self,
-        projects: list[Project],
+        projects: list[TestProject],
         python_opts: str,
         js_opts: str,
         tier: Tier | None,

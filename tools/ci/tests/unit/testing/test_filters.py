@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 
 import pytest
-from factories import ProjectFactory, SuiteFactory
+from factories import TestProjectFactory, SuiteFactory
 
 from ci.models import SuiteKind, TestGroup, Tier
 from ci.testing.filters import (
@@ -14,18 +14,18 @@ from ci.testing.filters import (
 
 
 def test_by_path_without_a_path_or_with_dot_keeps_every_project():
-    projects = ProjectFactory.batch(3)
+    projects = TestProjectFactory.batch(3)
 
     assert by_path(projects, None) == projects
     assert by_path(projects, PurePosixPath(".")) == projects
 
 
 def test_by_path_with_a_directory_above_projects_keeps_the_projects_under_it():
-    warden = ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
-    backend = ProjectFactory.build(
+    warden = TestProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
+    backend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend")
     )
-    frontend = ProjectFactory.build(
+    frontend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/frontend")
     )
 
@@ -47,10 +47,10 @@ def test_by_path_with_a_directory_above_projects_keeps_the_projects_under_it():
 
 def test_by_path_raises_for_a_path_inside_a_project():
     """takeout-manager's manager/ is a Python service with its Vue frontend inside it."""
-    manager = ProjectFactory.build(
+    manager = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/takeout-manager/manager")
     )
-    frontend = ProjectFactory.build(
+    frontend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/takeout-manager/manager/frontend")
     )
 
@@ -64,8 +64,8 @@ def test_by_path_raises_for_a_path_inside_a_project():
 
 
 def test_by_path_raises_when_no_project_is_at_under_or_around_the_path():
-    warden = ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
-    backend = ProjectFactory.build(
+    warden = TestProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
+    backend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend")
     )
     projects = [warden, backend]
@@ -77,8 +77,8 @@ def test_by_path_raises_when_no_project_is_at_under_or_around_the_path():
 
 
 def test_by_path_to_a_project_selects_only_that_project():
-    warden = ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
-    backend = ProjectFactory.build(
+    warden = TestProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
+    backend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend")
     )
 
@@ -88,7 +88,7 @@ def test_by_path_to_a_project_selects_only_that_project():
 
 
 def test_by_tier_without_a_tier_keeps_unit_and_integration_but_not_e2e():
-    warden = ProjectFactory.build(
+    warden = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/warden/app"),
         suites=frozenset(
             {
@@ -127,7 +127,7 @@ def test_by_tier_drops_a_suite_left_with_no_tiers():
     js = SuiteFactory.build(
         kind=SuiteKind.JS, groups=frozenset({TestGroup(Tier.UNIT, None)})
     )
-    project = ProjectFactory.build(suites=frozenset({python, js}))
+    project = TestProjectFactory.build(suites=frozenset({python, js}))
 
     [selected] = by_tier([project], None)
 
@@ -135,7 +135,7 @@ def test_by_tier_drops_a_suite_left_with_no_tiers():
 
 
 def test_by_tier_drops_a_project_left_with_no_suites():
-    e2e_only = ProjectFactory.build(
+    e2e_only = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/warden/app"),
         suites=frozenset(
             {
@@ -145,7 +145,7 @@ def test_by_tier_drops_a_project_left_with_no_suites():
             }
         ),
     )
-    unit = ProjectFactory.build(
+    unit = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend"),
         suites=frozenset(
             {
@@ -173,7 +173,7 @@ def test_by_tier_without_a_tier_keeps_only_a_suites_untiered_group():
             }
         ),
     )
-    project = ProjectFactory.build(suites=frozenset({js}))
+    project = TestProjectFactory.build(suites=frozenset({js}))
 
     [selected] = by_tier([project], None)
 
@@ -194,7 +194,7 @@ def test_by_tier_with_a_tier_keeps_only_that_tier_and_skips_untiered_suites():
     untiered = SuiteFactory.build(
         kind=SuiteKind.PYTHON, groups=frozenset({TestGroup(None, None)})
     )
-    project = ProjectFactory.build(suites=frozenset({js, untiered}))
+    project = TestProjectFactory.build(suites=frozenset({js, untiered}))
 
     [selected] = by_tier([project], Tier.UNIT)
 
@@ -218,7 +218,7 @@ def test_by_tier_with_e2e_keeps_only_e2e():
             }
         ),
     )
-    project = ProjectFactory.build(suites=frozenset({python}))
+    project = TestProjectFactory.build(suites=frozenset({python}))
 
     [selected] = by_tier([project], Tier.E2E)
 

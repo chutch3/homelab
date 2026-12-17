@@ -12,7 +12,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 from dependency_injector import providers
 from conftest import make_service, make_stack
-from factories import ProjectFactory, SuiteFactory
+from factories import TestProjectFactory, SuiteFactory
 
 from ci.apptests import SuiteRunner
 from ci.cli import (
@@ -21,7 +21,7 @@ from ci.cli import (
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
-from ci.models import Project, SuiteKind, TestGroup, Tier
+from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.git import Git, GitError
 from ci.stackgraph import StackTree, UnresolvedGraph
 from ci.testing.inventory import Inventory
@@ -165,7 +165,7 @@ def test_affected_command_propagates_the_error(subject_with_args, mock_stack_tre
         subject_with_args(["ci", "affected"])
 
 
-WARDEN_APP = Project(
+WARDEN_APP = TestProject(
     path=PurePosixPath("stacks/apps/warden/app"),
     suites=frozenset(
         {
@@ -252,7 +252,7 @@ def test_test_command_with_a_tier_runs_only_that_tier(
 def test_test_command_since_a_ref_runs_what_the_change_and_its_images_reach(
     subject_with_args, mock_stack_tree, mock_inventory, mock_suite_runner, mock_git
 ):
-    warden, fiber = WARDEN_APP, ProjectFactory.build(path=PurePosixPath("stacks/apps/fiber/app"))
+    warden, fiber = WARDEN_APP, TestProjectFactory.build(path=PurePosixPath("stacks/apps/fiber/app"))
     mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
     mock_git.changed_since.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
     mock_inventory.projects.side_effect = lambda changed=None: (

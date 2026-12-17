@@ -16,7 +16,7 @@ import json
 from collections import defaultdict
 
 from ci.ports import CommandRunner
-from ci.stackstate import Service
+from ci.stackstate import ServiceState
 
 SERVICE_LS = ["docker", "service", "ls", "--format", "{{json .}}"]
 STACK_LABEL = "com.docker.stack.namespace"
@@ -59,7 +59,7 @@ class Docker:
             raise ClusterUnreachable(f"{' '.join(argv[:3])} failed: {outcome.stderr.strip()}")
         return [json.loads(line) for line in outcome.stdout.splitlines() if line.strip()]
 
-    def services(self) -> list[Service]:
+    def services(self) -> list[ServiceState]:
         """Every service the cluster holds, with the stack it belongs to."""
         listed = self.ls()
         if not listed:
@@ -78,7 +78,7 @@ class Docker:
         services = []
         for row in listed:
             info = inspected.get(row["Name"], {})
-            services.append(Service.from_row(
+            services.append(ServiceState.from_row(
                 name=row["Name"],
                 stack=info.get("Stack") or "",
                 update=info.get("Update", "none"),

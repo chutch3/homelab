@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from unittest.mock import create_autospec
 
 import pytest
-from factories import ProjectFactory, SuiteFactory
+from factories import TestProjectFactory, SuiteFactory
 
 from ci.models import SuiteKind, TestGroup, Tier
 from ci.testing.language import PythonLanguage
@@ -41,7 +41,7 @@ class TestSuiteRunner:
             kind=SuiteKind.PYTHON,
             groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit"))}),
         )
-        project = ProjectFactory.build(
+        project = TestProjectFactory.build(
             path=PurePosixPath(self.PY), suites=frozenset({suite})
         )
         mock_python.build_test_commands.return_value = [["sh", "-c", "pwd > ran.txt"]]
@@ -60,7 +60,7 @@ class TestSuiteRunner:
         project_dir = tmp_path / self.PY
         project_dir.mkdir(parents=True)
         suite = SuiteFactory.build(kind=SuiteKind.PYTHON)
-        project = ProjectFactory.build(
+        project = TestProjectFactory.build(
             path=PurePosixPath(self.PY), suites=frozenset({suite})
         )
         mock_python.build_test_commands.return_value = [

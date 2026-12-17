@@ -9,7 +9,7 @@ from dependency_injector import providers
 from factories import SuiteFactory
 
 from ci.git import Git
-from ci.models import Project, SuiteKind, TestGroup, Tier
+from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.language import Language
 
 
@@ -54,7 +54,7 @@ class TestInventory:
         projects = subject.projects()
 
         assert projects == [
-            Project(
+            TestProject(
                 path=PurePosixPath("stacks/apps/beholder/app"),
                 suites=frozenset(
                     {python.find_suite.return_value, js.find_suite.return_value}
@@ -83,7 +83,7 @@ class TestInventory:
         projects = subject.projects()
 
         assert projects == [
-            Project(
+            TestProject(
                 path=PurePosixPath("stacks/apps/beholder/app"),
                 suites=frozenset({js.find_suite.return_value}),
             )

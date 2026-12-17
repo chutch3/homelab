@@ -2,7 +2,7 @@ from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 from ci.git import Git
-from ci.models import Project, Suite
+from ci.models import Suite, TestProject
 from ci.testing.language import Language
 
 
@@ -14,7 +14,7 @@ class Inventory:
 
     def projects(
         self, *, changed: Collection[PurePosixPath] | None = None
-    ) -> list[Project]:
+    ) -> list[TestProject]:
         """Discover the test projects in the repository.
 
         Args:
@@ -37,7 +37,7 @@ class Inventory:
                 reached.add(owner)
         return [p for p in projects if p.path in reached]
 
-    def _discovered(self) -> list[Project]:
+    def _discovered(self) -> list[TestProject]:
         """Every test project, sorted by path."""
         manifests = self._git.locate([f"**/{l.manifest}" for l in self._languages])
         suites: dict[PurePosixPath, list[Suite]] = {}
@@ -53,4 +53,4 @@ class Inventory:
                 if suite is not None:
                     suites.setdefault(manifest.parent, []).append(suite)
 
-        return [Project(path=p, suites=frozenset(s)) for p, s in sorted(suites.items())]
+        return [TestProject(path=p, suites=frozenset(s)) for p, s in sorted(suites.items())]
