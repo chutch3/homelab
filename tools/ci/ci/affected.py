@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,13 +27,6 @@ from fsspec import AbstractFileSystem
 # (stacks/monitoring/docker-compose.yml) and any nested compose are covered.
 # Only services that declare build: become units, so scanning broadly is safe.
 DISCOVERY_GLOBS = ("stacks/**/docker-compose.yml", "images/**/docker-compose.yml")
-
-# A change to any of these affects every unit (build logic / shared CI), so the
-# caller should treat a match here as "build everything".
-TOOLING_GLOBS = (
-    "tools/ci/**",
-    ".github/workflows/build.yml",
-)
 
 
 @dataclass(frozen=True)
@@ -105,10 +99,10 @@ def affected_units(changed_files: list[str], units: list[Unit]) -> list[Unit]:
     ]
 
 
-def tooling_changed(changed_files: list[str]) -> bool:
-    """True if a change touches build tooling (→ caller should build everything)."""
+def matches_any(changed_files: list[str], globs: Sequence[str]) -> bool:
+    """True if any changed file matches any of the globs."""
     changed = [_norm(f) for f in changed_files]
-    return any(_match(path, glob) for glob in TOOLING_GLOBS for path in changed)
+    return any(_match(path, glob) for glob in globs for path in changed)
 
 
 def dedupe_by_image(units: list[Unit]) -> list[Unit]:
@@ -165,10 +159,21 @@ class UnitCatalog:
             )
         return found
 
-    def matrix(self, changed_files: list[str]) -> list[dict[str, str | None]]:
-        """The deduped build matrix (one entry per image) for a set of changed files."""
+    def matrix(
+        self, changed_files: list[str], all_if_changed: Sequence[str] = ()
+    ) -> list[dict[str, str | None]]:
+        """The deduped build matrix (one entry per image) for a set of changed files.
+
+        Args:
+            changed_files: Repo-relative paths of the changed files.
+            all_if_changed: Globs that, if any changed file matches one, put every
+                unit in the matrix.
+        """
         units = self.units()
-        selected = units if tooling_changed(changed_files) else affected_units(changed_files, units)
+        if matches_any(changed_files, all_if_changed):
+            selected = units
+        else:
+            selected = affected_units(changed_files, units)
         return [u.as_dict() for u in dedupe_by_image(selected)]
 
     def image_names(self) -> list[str]:

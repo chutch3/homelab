@@ -33,6 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 HEALTHY = 'services:\n    a:\n        healthcheck:\n            test: ["CMD", "true"]\n'
 BARE = "services:\n    a:\n        image: alpine\n"
 TRAEFIK_LABEL = 'services:\n    a:\n        deploy:\n            labels: ["traefik.enable=true"]\n'
+BUILT_HERE = "services:\n    app:\n        image: ghcr.io/ns/app:1.0.0\n        build:\n            context: .\n"
 
 
 class FixedClock:
@@ -129,3 +130,10 @@ def run_ci(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def make_stack(name: str, text: str = "services: {}\n", requires: tuple[str, ...] = ()) -> Stack:
     """A parsed stack, as `StackTree` would hand one over."""
     return Stack(name, ROOT / "stacks/apps" / name / "docker-compose.yml", text, requires)
+
+
+def write_file(root: Path, path: str, text: str = "") -> None:
+    """Write a file into a repository, creating its directories."""
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
