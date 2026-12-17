@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [project.scripts]
-# One CLI for the repo's build/test tooling: `ci affected`, `ci test`.
+# One CLI for the repo's build, test and deploy tooling (`ci --help` lists the commands).
 ci = "ci.cli:main"
 
 [dependency-groups]
