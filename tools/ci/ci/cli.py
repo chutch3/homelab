@@ -27,7 +27,8 @@ from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
 from ci.stackgraph import StackTree, UnresolvedGraph
-from ci.testing.filters import SelectionError
+from ci.testing.filters import SelectionError, by_path, by_tier
+from ci.testing.inventory import Inventory
 
 log = logging.getLogger(__name__)
 
@@ -65,30 +66,39 @@ def _cmd_affected(
 @inject
 def _cmd_test(
     args: argparse.Namespace,
+    tree: StackTree = Provide[Container.stack_tree],
+    inventory: Inventory = Provide[Container.inventory],
     suite_runner: SuiteRunner = Provide[Container.suite_runner],
+    git: Git = Provide[Container.git],
 ) -> int:
+    changed = _changed(args, git)
+    if changed is not None:
+        # A change inside an image's build context reaches every project under it.
+        changed += [
+            PurePosixPath(s.build.context)
+            for s in affected(buildable(tree.stacks()), changed)
+            if s.build
+        ]
     try:
-        projects = suite_runner.select(path=args.path, since=args.since, tier=args.tier)
+        # Checked against every project, so a path with nothing changed under it
+        # selects nothing rather than looking like a typo.
+        projects = by_path(inventory.projects(), args.path)
     except SelectionError as error:
         log.error("error: %s", error)
         return 1
+    if changed is not None:
+        reached = inventory.projects(changed=changed)
+        projects = [p for p in projects if p in reached]
+    projects = by_tier(projects, args.tier)
+    if args.list:
+        print(json.dumps([{"project": str(project.path)} for project in projects]))
+        return 0
     return suite_runner.run(
         projects,
         python_opts=args.python_opts,
         js_opts=args.js_opts,
         tier=args.tier,
     )
-
-
-@inject
-def _cmd_projects(
-    args: argparse.Namespace,
-    suite_runner: SuiteRunner = Provide[Container.suite_runner],
-) -> int:
-    changed = args.files or [line.strip() for line in sys.stdin if line.strip()]
-    affected = suite_runner.affected_projects(changed, args.all_if_changed)
-    print(json.dumps([{"project": str(project.path)} for project in affected]))
-    return 0
 
 
 @inject
@@ -149,16 +159,6 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo-root", default=".", type=os.path.abspath)
 
-    by_change = argparse.ArgumentParser(add_help=False)
-    by_change.add_argument("files", nargs="*")
-    by_change.add_argument(
-        "--all-if-changed",
-        action="append",
-        default=[],
-        metavar="GLOB",
-        help="select everything if any changed file matches GLOB (repeatable)",
-    )
-
     aff = sub.add_parser(
         "affected", parents=[common], help="print the affected build matrix as JSON"
     )
@@ -211,14 +211,19 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='"OPTS"',
         help='extra arguments passed to the npm test script, e.g. --js-opts="--bail" (use the = form)',
     )
-    test.set_defaults(func=_cmd_test)
-
-    proj = sub.add_parser(
-        "projects",
-        parents=[common, by_change],
-        help="print the test projects a change affects, as JSON",
+    test.add_argument(
+        "--all-if-changed",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="with --since, select every project if any changed file matches GLOB (repeatable)",
     )
-    proj.set_defaults(func=_cmd_projects)
+    test.add_argument(
+        "--list",
+        action="store_true",
+        help="print the selected projects as JSON instead of running them",
+    )
+    test.set_defaults(func=_cmd_test)
 
     images = sub.add_parser(
         "images",
