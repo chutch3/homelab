@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
-from ci.affected import UnitCatalog
+from ci.affected import UnitCatalog, matches_any
 from ci.models import Project, SuiteKind, Tier
 from ci.testing.filters import by_changes, by_path, by_tier
 from ci.testing.inventory import Inventory
@@ -45,8 +46,10 @@ class SuiteRunner:
         projects = by_tier(projects, tier)
         return projects
 
-    def affected_projects(self, changed: list[str]) -> list[Project]:
-        """Projects a change reaches, by either route.
+    def affected_projects(
+        self, changed: list[str], all_if_changed: Sequence[str] = ()
+    ) -> list[Project]:
+        """Projects a change reaches, by either route — or every project.
 
         A project is affected if it sits under a build context the change touched —
         which honours ``x-homelab.watch`` fan-out — *or* if the change edited a file
@@ -55,10 +58,14 @@ class SuiteRunner:
 
         Args:
             changed: Repo-relative paths of the changed files.
+            all_if_changed: Globs that, if any changed file matches one, make
+                every project affected, whether or not it builds an image.
 
         Returns:
             The affected projects, in inventory order.
         """
+        if matches_any(changed, all_if_changed):
+            return self._inventory.projects()
         contexts = [
             PurePosixPath(context)
             for entry in self._catalog.matrix(changed)

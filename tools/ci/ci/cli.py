@@ -31,7 +31,7 @@ def _cmd_affected(
     catalog: UnitCatalog = Provide[Container.catalog],
 ) -> int:
     changed = args.files or [line.strip() for line in sys.stdin if line.strip()]
-    print(json.dumps(catalog.matrix(changed)))
+    print(json.dumps(catalog.matrix(changed, args.all_if_changed)))
     return 0
 
 
@@ -59,7 +59,7 @@ def _cmd_projects(
     suite_runner: SuiteRunner = Provide[Container.suite_runner],
 ) -> int:
     changed = args.files or [line.strip() for line in sys.stdin if line.strip()]
-    affected = suite_runner.affected_projects(changed)
+    affected = suite_runner.affected_projects(changed, args.all_if_changed)
     print(json.dumps([{"project": str(project.path)} for project in affected]))
     return 0
 
@@ -122,10 +122,19 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo-root", default=".", type=os.path.abspath)
 
-    aff = sub.add_parser(
-        "affected", parents=[common], help="print the affected build matrix as JSON"
+    by_change = argparse.ArgumentParser(add_help=False)
+    by_change.add_argument("files", nargs="*")
+    by_change.add_argument(
+        "--all-if-changed",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="select everything if any changed file matches GLOB (repeatable)",
     )
-    aff.add_argument("files", nargs="*")
+
+    aff = sub.add_parser(
+        "affected", parents=[common, by_change], help="print the affected build matrix as JSON"
+    )
     aff.set_defaults(func=_cmd_affected)
 
     test = sub.add_parser(
@@ -166,10 +175,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     proj = sub.add_parser(
         "projects",
-        parents=[common],
+        parents=[common, by_change],
         help="print the test projects a change affects, as JSON",
     )
-    proj.add_argument("files", nargs="*")
     proj.set_defaults(func=_cmd_projects)
 
     images = sub.add_parser(

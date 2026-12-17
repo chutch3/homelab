@@ -22,7 +22,7 @@ services:
 The `detect` job diffs the PR against its base and asks `ci affected` (in `tools/ci/`) which units the change touched:
 
 - A changed file matching a unit's `watch` globs marks that unit **affected**. Matching is many-to-many, so one shared file can flag several units at once.
-- A change to **build tooling** — `tools/ci/**` or `.github/workflows/build.yml` — marks **every** unit affected. These files change *how* everything is built and tested, so all apps are re-validated (see [Tooling Changes Rebuild Everything](#tooling-changes-rebuild-everything)).
+- A change to a file passed as `--all-if-changed GLOB` marks **every** unit affected, and selects **every** test project. The workflow passes `.github/workflows/build.yml` (see [Pipeline Changes Rebuild Everything](#pipeline-changes-rebuild-everything)).
 - If nothing is affected, the matrix is empty and no test or build jobs run.
 
 The result is a JSON matrix that fans out into the `test` and `build` jobs, one entry per affected image.
@@ -43,6 +43,8 @@ graph LR
 
 Images are pinned to a released version for deployment, not `:latest`. Promoting `:latest` to a version tag happens in the separate release workflow (`release.yml`).
 
-## Tooling Changes Rebuild Everything
+## Pipeline Changes Rebuild Everything
 
-Because `.github/workflows/build.yml` and `tools/ci/**` are tooling globs, a PR that only changes the pipeline re-runs **every** unit's test and build. This is intentional: a broken change to the build logic should be caught against all apps before it merges, not discovered later when it silently breaks the next unrelated PR. Everyday app PRs stay narrow — only the touched app runs.
+The workflow passes `--all-if-changed .github/workflows/build.yml` to `ci affected` and `ci projects`, so a PR that changes the pipeline re-runs **every** test project and image build. It holds the steps every app runs through, so a broken edit should be caught against all of them before it merges, not by the next unrelated PR.
+
+A change to `tools/ci/**` runs only the `tools/ci` suite. Its integration tests cover change detection, including that every image in the repository builds from a context and Dockerfile that exist. Everyday app PRs stay narrow — only the touched app runs.

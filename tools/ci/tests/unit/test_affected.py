@@ -1,6 +1,6 @@
 """Unit tests for the monorepo change-detection logic.
 
-The pure functions (``affected_units``, ``dedupe_by_image``, ``tooling_changed``)
+The pure functions (``affected_units``, ``dedupe_by_image``)
 are exercised with hand-built ``Unit`` lists; :class:`UnitCatalog` reads through
 an in-memory filesystem, so discovery is asserted without writing any files.
 """
@@ -16,7 +16,6 @@ from ci.affected import (
     Unit,
     affected_units,
     dedupe_by_image,
-    tooling_changed,
 )
 
 
@@ -113,12 +112,6 @@ def test_templated_tag_with_default_is_stripped():
     )
     assert u.image_name == "warden"
     assert u.image_key == "${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/warden"
-
-
-def test_tooling_change_flags_everything():
-    assert tooling_changed(["tools/ci/ci/affected.py"]) is True
-    assert tooling_changed([".github/workflows/build.yml"]) is True
-    assert tooling_changed(["stacks/apps/warden/app/main.py"]) is False
 
 
 class TestUnitCatalog:
@@ -232,7 +225,9 @@ class TestUnitCatalog:
         matrix = subject.matrix(["stacks/apps/warden/app/main.py"])
         assert [e["image_name"] for e in matrix] == ["warden"]
 
-    def test_a_tooling_change_puts_every_unit_in_the_matrix(self, subject, filesystem):
+    def test_a_change_matching_all_if_changed_puts_every_unit_in_the_matrix(
+        self, subject, filesystem
+    ):
         for name in ("warden", "fiber"):
             self._seed(filesystem, f"stacks/apps/{name}/docker-compose.yml", f"""
                 services:
@@ -240,5 +235,5 @@ class TestUnitCatalog:
                     image: ghcr.io/ns/{name}:1.0.0
                     build: {{ context: ., dockerfile: Dockerfile }}
                 """)
-        matrix = subject.matrix(["tools/ci/ci/affected.py"])
+        matrix = subject.matrix([".github/workflows/build.yml"], [".github/workflows/*.yml"])
         assert sorted(e["image_name"] for e in matrix) == ["fiber", "warden"]

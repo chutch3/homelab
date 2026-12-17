@@ -124,6 +124,22 @@ class TestSuiteRunner:
 
         assert subject.affected_projects(["tools/ci/ci/stackgraph.py"]) == [ci]
 
+    def test_every_project_is_affected_when_a_change_matches_all_if_changed(
+        self, subject, mock_inventory
+    ):
+        everything = [
+            ProjectFactory.build(path=PurePosixPath(self.PY)),
+            ProjectFactory.build(path=PurePosixPath("tools/ci")),
+        ]
+        mock_inventory.projects.return_value = everything
+
+        assert (
+            subject.affected_projects(
+                [".github/workflows/build.yml"], [".github/workflows/*.yml"]
+            )
+            == everything
+        )
+
     def test_run_announces_and_runs_each_suites_commands_in_its_project_dir(
         self, subject, mock_python, tmp_path, caplog
     ):

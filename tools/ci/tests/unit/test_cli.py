@@ -106,11 +106,13 @@ def test_affected_command_prints_the_affected_files(
     capsys,
 ):
     mock_catalog.matrix.return_value = [{"warden": {"test": "docker-compose.yml"}}]
-    result = subject_with_args(["ci", "affected", "file1", "file2"])
+    result = subject_with_args(
+        ["ci", "affected", "file1", "file2", "--all-if-changed", "a/**", "--all-if-changed", "b"]
+    )
 
     assert result == 0
     assert is_container_setup(container, os.path.abspath("."))
-    mock_catalog.matrix.assert_called_once_with(["file1", "file2"])
+    mock_catalog.matrix.assert_called_once_with(["file1", "file2"], ["a/**", "b"])
     assert capsys.readouterr().out == '[{"warden": {"test": "docker-compose.yml"}}]\n'
 
 
@@ -118,7 +120,7 @@ def test_affected_command_propagates_the_error(subject_with_args, mock_catalog):
     mock_catalog.matrix.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "affected", "file1", "file2"])
-    mock_catalog.matrix.assert_called_once_with(["file1", "file2"])
+    mock_catalog.matrix.assert_called_once_with(["file1", "file2"], [])
 
 
 SELECTED_PROJECTS = [
@@ -265,7 +267,9 @@ def test_projects_command_should_print_a_list_of_affected_projects(
         ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app")),
     ]
 
-    result = subject_with_args(["ci", "projects", "."])
+    result = subject_with_args(
+        ["ci", "projects", ".", "--all-if-changed", "a/**", "--all-if-changed", "b"]
+    )
     assert result == 0
     assert (
         capsys.readouterr().out
@@ -273,14 +277,14 @@ def test_projects_command_should_print_a_list_of_affected_projects(
     )
     assert is_container_setup(container, os.path.abspath("."))
 
-    mock_suite_runner.affected_projects.assert_called_once_with(["."])
+    mock_suite_runner.affected_projects.assert_called_once_with(["."], ["a/**", "b"])
 
 
 def test_projects_command_propagates_the_error(subject_with_args, mock_suite_runner):
     mock_suite_runner.affected_projects.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "projects", "."])
-    mock_suite_runner.affected_projects.assert_called_once_with(["."])
+    mock_suite_runner.affected_projects.assert_called_once_with(["."], [])
 
 
 def test_images_command_prints_all_image_names(
