@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import PurePosixPath
+
 import pytest
-from conftest import BARE, HEALTHY, ROOT, TRAEFIK_LABEL, make_stack
+from conftest import BARE, HEALTHY, ROOT, TRAEFIK_LABEL, make_service, make_stack
 
 from ci.stackcheck import RATCHET_FILE, check_stacks, load_ratchet, parse_ratchet
 from ci.stackgraph import Stack
@@ -63,6 +66,24 @@ def test_check_stacks_fails_a_ratchet_naming_a_stack_that_no_longer_exists(caplo
     assert "deleted-stack" in caplog.text
 
 
+def test_check_stacks_names_an_image_whose_dockerfile_is_not_in_the_commit(caplog):
+    assert check(make_stack("warden", HEALTHY, services=(make_service("warden"),))) == 1
+    assert "    warden: stacks/apps/warden/Dockerfile" in caplog.text
+
+
+def test_check_stacks_accepts_an_image_whose_dockerfile_is_in_the_commit():
+    warden = make_stack("warden", HEALTHY, services=(make_service("warden"),))
+    assert check(warden, tracked=frozenset({PurePosixPath("stacks/apps/warden/Dockerfile")})) == 0
+
+
+def test_check_stacks_reads_a_named_dockerfile_relative_to_its_build_context(caplog):
+    service = make_service("warden")
+    assert service.build is not None
+    named = replace(service, build=replace(service.build, dockerfile="app/Dockerfile"))
+    assert check(make_stack("warden", HEALTHY, services=(named,))) == 1
+    assert "    warden: stacks/apps/warden/app/Dockerfile" in caplog.text
+
+
 def test_check_stacks_says_which_names_to_delete_from_the_ratchet(caplog):
     exempt = frozenset({"reformed", "deleted-stack"})
     assert check(make_stack("reformed", HEALTHY), ratchet=exempt) == 1
@@ -94,5 +115,9 @@ def test_parse_ratchet_refuses_anything_that_is_not_a_list_of_names(text):
         parse_ratchet(text)
 
 
-def check(*stacks: Stack, ratchet: frozenset[str] = frozenset()) -> int:
-    return check_stacks({s.name: s for s in stacks}, ratchet)
+def check(
+    *stacks: Stack,
+    ratchet: frozenset[str] = frozenset(),
+    tracked: frozenset[PurePosixPath] = frozenset(),
+) -> int:
+    return check_stacks({s.name: s for s in stacks}, ratchet, tracked=tracked)

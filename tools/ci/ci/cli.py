@@ -146,13 +146,16 @@ def _cmd_check_stacks(
     args: argparse.Namespace,
     tree: StackTree = Provide[Container.stack_tree],
     ratchet: frozenset[str] = Provide[Container.ratchet],
+    git: Git = Provide[Container.git],
 ) -> int:
     try:
         stacks = tree.stacks(include_untracked=False)
+        dockerfiles = [s.build.dockerfile_path for s in buildable(stacks) if s.build]
+        tracked = git.locate(dockerfiles, include_untracked=False)
     except (UnresolvedGraph, GitError) as error:
         log.error("✗ %s", error)
         return 1
-    return check_stacks(stacks, ratchet)
+    return check_stacks(stacks, ratchet, tracked=frozenset(tracked))
 
 
 def build_parser() -> argparse.ArgumentParser:

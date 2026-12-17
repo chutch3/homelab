@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BUILT_HERE, REPO_ROOT, git, run_ci, write_file
+from conftest import BUILT_HERE, git, run_ci, write_file
 
 WORKFLOW = ".github/workflows/build.yml"
 WATCHING = BUILT_HERE + """\
@@ -73,19 +73,6 @@ def test_affected_selects_nothing_for_a_change_outside_every_build(repo):
 
     assert result.returncode == 0, result.stderr
     assert services(result) == []
-
-
-def test_every_image_in_this_repository_builds_from_a_context_and_dockerfile_that_exist():
-    result = run_ci(REPO_ROOT, "affected")
-
-    assert result.returncode == 0, result.stderr
-    matrix = json.loads(result.stdout)
-    assert matrix, "no images discovered"
-    for entry in matrix:
-        context = REPO_ROOT / entry["context"]
-        assert context.is_dir(), f"{entry['service']}: no context {context}"
-        dockerfile = context / (entry["dockerfile"] or "Dockerfile")
-        assert dockerfile.is_file(), f"{entry['service']}: no Dockerfile {dockerfile}"
 
 
 def built_here(name: str) -> str:

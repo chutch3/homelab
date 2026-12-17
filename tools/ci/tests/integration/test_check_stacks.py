@@ -44,6 +44,17 @@ def test_check_stacks_ignores_an_unreadable_stack_that_is_not_in_the_commit(repo
     assert "✓ 1 stacks resolve" in result.stderr
 
 
+def test_check_stacks_fails_an_image_whose_dockerfile_is_not_in_the_commit(repo):
+    built = HEALTHY.replace("a:\n", "a:\n        build: .\n", 1)
+    git(repo, "add", str(write_stack(repo, "app", built)))
+    (repo / "stacks/apps/app/Dockerfile").write_text("FROM scratch\n")
+
+    result = run_ci(repo, "check-stacks")
+
+    assert result.returncode == 1
+    assert "stacks/apps/app/Dockerfile" in result.stderr
+
+
 def test_check_stacks_outside_a_repository_fails_with_a_message_not_a_crash(tmp_path):
     write_stack(tmp_path, "staged", HEALTHY)
 

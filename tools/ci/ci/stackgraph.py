@@ -52,6 +52,11 @@ class Build:
     compose_file: str
     stack_dir: str
 
+    @property
+    def dockerfile_path(self) -> str:
+        """The Dockerfile, repo-relative: compose reads ``dockerfile`` from the context."""
+        return posixpath.join(self.context, self.dockerfile or "Dockerfile")
+
 
 @dataclass(frozen=True)
 class Service:

@@ -436,16 +436,26 @@ def test_check_stacks_command_should_check_stack_invariants(
     subject_with_args,
     container,
     mock_stack_tree,
+    mock_git,
     fake_ratchet,
 ):
+    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_git.locate.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
+
     result = subject_with_args(["ci", "check-stacks"])
     assert result == 0
 
     assert is_container_setup(container, os.path.abspath("."))
 
     mock_stack_tree.stacks.assert_called_once_with(include_untracked=False)
+    mock_git.locate.assert_called_once_with(
+        ["stacks/apps/warden/Dockerfile", "stacks/apps/fiber/Dockerfile"],
+        include_untracked=False,
+    )
     mock_check_stacks.assert_called_once_with(
-        mock_stack_tree.stacks.return_value, fake_ratchet
+        WARDEN_AND_FIBER,
+        fake_ratchet,
+        tracked=frozenset({PurePosixPath("stacks/apps/warden/Dockerfile")}),
     )
 
 
@@ -454,13 +464,14 @@ def test_check_stacks_command_propagates_the_error(
     mock_check_stacks,
     subject_with_args,
     mock_stack_tree,
+    mock_git,
     fake_ratchet,
 ):
+    mock_stack_tree.stacks.return_value = {}
+    mock_git.locate.return_value = []
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "check-stacks"])
-    mock_check_stacks.assert_called_once_with(
-        mock_stack_tree.stacks.return_value, fake_ratchet
-    )
+    mock_check_stacks.assert_called_once_with({}, fake_ratchet, tracked=frozenset())
 
 
 @pytest.mark.parametrize(
