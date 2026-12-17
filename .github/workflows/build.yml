@@ -53,7 +53,8 @@ jobs:
                       files="$(git diff --name-only "$base"...HEAD)"
                   fi
                   everything=(--all-if-changed .github/workflows/build.yml)
-                  units="$(printf '%s\n' "$files" | uv run ci affected "${everything[@]}")"
+                  # No base, the null SHA, or a commit git can't find: every image.
+                  units="$(uv run ci affected ${base:+--since "$base"} "${everything[@]}")"
                   projects="$(printf '%s\n' "$files" | uv run ci projects "${everything[@]}")"
                   echo "units=$units" >> "$GITHUB_OUTPUT"
                   echo "projects=$projects" >> "$GITHUB_OUTPUT"

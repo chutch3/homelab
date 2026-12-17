@@ -24,7 +24,7 @@ from fsspec.implementations.memory import MemoryFileSystem
 from ci.adapters import CommandResult
 from ci.containers import Container
 from ci.ports import CommandRunner
-from ci.stackgraph import Stack
+from ci.stackgraph import Build, Service, Stack
 
 ROOT = Path("/repo")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -127,9 +127,30 @@ def run_ci(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def make_stack(name: str, text: str = "services: {}\n", requires: tuple[str, ...] = ()) -> Stack:
+def make_stack(
+    name: str,
+    text: str = "services: {}\n",
+    requires: tuple[str, ...] = (),
+    services: tuple[Service, ...] = (),
+) -> Stack:
     """A parsed stack, as `StackTree` would hand one over."""
-    return Stack(name, ROOT / "stacks/apps" / name / "docker-compose.yml", text, requires)
+    return Stack(name, ROOT / "stacks/apps" / name / "docker-compose.yml", text, requires, services)
+
+
+def make_service(name: str) -> Service:
+    """A service built from its own stack's directory, as `StackTree` would read it."""
+    stack_dir = f"stacks/apps/{name}"
+    return Service(
+        name,
+        f"ghcr.io/ns/{name}:1.0.0",
+        Build(
+            context=stack_dir,
+            dockerfile=None,
+            watch=(f"{stack_dir}/**",),
+            compose_file=f"{stack_dir}/docker-compose.yml",
+            stack_dir=stack_dir,
+        ),
+    )
 
 
 def write_file(root: Path, path: str, text: str = "") -> None:

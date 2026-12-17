@@ -11,10 +11,12 @@ invariants over the tree live in :mod:`ci.stackcheck`.
 from __future__ import annotations
 
 import logging
+import posixpath
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -41,13 +43,49 @@ class UnresolvedGraph(Exception):
 
 
 @dataclass(frozen=True)
+class Build:
+    """How a service's image is built, with every path repo-relative."""
+
+    context: str
+    dockerfile: str | None
+    watch: tuple[str, ...]
+    compose_file: str
+    stack_dir: str
+
+
+@dataclass(frozen=True)
+class Service:
+    """One compose service, and how its image is built if this repo builds it."""
+
+    name: str
+    image: str
+    build: Build | None
+
+    @property
+    def image_repository(self) -> str:
+        """The image without its tag or digest, e.g. ``ghcr.io/ns/warden``."""
+        image = self.image.split("@", 1)[0]
+        slash = image.rfind("/")
+        # The tag separator is the first colon after the last '/': a registry
+        # port sits before it, and ${IMAGE_TAG:-3.20.0} holds a colon of its own.
+        colon = image.find(":", slash + 1)
+        return image if colon == -1 else image[:colon]
+
+    @property
+    def image_name(self) -> str:
+        """The repository's last segment, e.g. ``warden`` or ``homelab-devbox``."""
+        return self.image_repository.rsplit("/", 1)[-1]
+
+
+@dataclass(frozen=True)
 class Stack:
-    """One stack: its compose text and the dependencies it declares."""
+    """One stack: its compose text, the dependencies it declares and its services."""
 
     name: str
     path: Path
     text: str
     requires: tuple[str, ...]
+    services: tuple[Service, ...] = ()
 
     @property
     def inferred(self) -> set[str]:
@@ -119,15 +157,18 @@ class StackTree:
                     f"two stacks named {name}: {stacks[name].path} and {path}"
                 )
             text = self._fs.read_text(str(path))
-            stacks[name] = Stack(name, path, text, self._declared(name, text))
+            document = self._parsed(name, text)
+            stacks[name] = Stack(
+                name,
+                path,
+                text,
+                self._declared(name, document),
+                self._services(name, path, document),
+            )
         return stacks
 
-    def _declared(self, name: str, compose_text: str) -> tuple[str, ...]:
-        """The validated ``x-homelab.requires``, or empty when none is declared.
-
-        The shape is also enforced by schemas/stack-manifest.schema.json at
-        commit time; repeating it keeps a hand-run check from resolving garbage.
-        """
+    def _parsed(self, name: str, compose_text: str) -> dict[str, Any]:
+        """The compose file as a mapping."""
         try:
             document = yaml.safe_load(compose_text) or {}
         except yaml.YAMLError as exc:
@@ -136,7 +177,47 @@ class StackTree:
             ) from exc
         if not isinstance(document, dict):
             raise UnresolvedGraph(f"{name}: compose file is not a mapping")
+        return document
 
+    def _services(
+        self, name: str, path: Path, document: dict[str, Any]
+    ) -> tuple[Service, ...]:
+        """Each service, with its build resolved to repo-relative paths."""
+        specs = document.get("services") or {}
+        if not isinstance(specs, dict):
+            raise UnresolvedGraph(f"{name}: services must be a mapping")
+        services = []
+        for service, spec in specs.items():
+            spec = spec if isinstance(spec, dict) else {}
+            build = None
+            if "build" in spec:
+                build = self._build(f"{name}: {service}", path, spec)
+            services.append(Service(service, spec.get("image", ""), build))
+        return tuple(services)
+
+    def _build(self, where: str, path: Path, spec: dict[str, Any]) -> Build:
+        """A service's ``build:``, given as a context path or a mapping."""
+        build = spec["build"]
+        if isinstance(build, str) or build is None:
+            build = {"context": build or "."}
+        if not isinstance(build, dict):
+            raise UnresolvedGraph(f"{where}: build must be a context path or a mapping")
+        stack_dir = path.parent.relative_to(self._root).as_posix()
+        watch = (spec.get("x-homelab") or {}).get("watch") or [f"{stack_dir}/**"]
+        return Build(
+            context=posixpath.normpath(posixpath.join(stack_dir, build.get("context", "."))),
+            dockerfile=build.get("dockerfile"),
+            watch=tuple(watch),
+            compose_file=path.relative_to(self._root).as_posix(),
+            stack_dir=stack_dir,
+        )
+
+    def _declared(self, name: str, document: dict[str, Any]) -> tuple[str, ...]:
+        """The validated ``x-homelab.requires``, or empty when none is declared.
+
+        The shape is also enforced by schemas/stack-manifest.schema.json at
+        commit time; repeating it keeps a hand-run check from resolving garbage.
+        """
         manifest = document.get("x-homelab")
         if manifest is None:
             return ()

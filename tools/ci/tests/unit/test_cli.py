@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections.abc import Callable, Generator
@@ -8,6 +9,7 @@ from unittest.mock import Mock, call, patch
 
 import pytest
 from dependency_injector import providers
+from conftest import make_service, make_stack
 from factories import ProjectFactory, SuiteFactory
 
 from ci.affected import UnitCatalog
@@ -19,10 +21,14 @@ from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
 from ci.models import Project, SuiteKind, TestGroup, Tier
-from ci.git import GitError
+from ci.git import Git, GitError
 from ci.stackgraph import StackTree, UnresolvedGraph
 from ci.testing.filters import SelectionError
 
+
+WARDEN_AND_FIBER = {
+    name: make_stack(name, services=(make_service(name),)) for name in ("warden", "fiber")
+}
 
 @pytest.fixture
 def mock_catalog() -> Mock:
@@ -61,6 +67,11 @@ def mock_stack_tree() -> Mock:
 
 
 @pytest.fixture
+def mock_git() -> Mock:
+    return Mock(spec=Git)
+
+
+@pytest.fixture
 def fake_ratchet() -> frozenset[str]:
     return frozenset({"stack1", "stack2"})
 
@@ -74,6 +85,7 @@ def subject_with_args(
     mock_idepotence_check,
     mock_deploy_planner,
     mock_stack_tree,
+    mock_git,
     fake_ratchet,
 ) -> Generator[Callable[[list[str] | None], int], None, None]:
     original_argv = sys.argv.copy()
@@ -85,6 +97,7 @@ def subject_with_args(
         idempotence=mock_idepotence_check,
         planner=mock_deploy_planner,
         stack_tree=mock_stack_tree,
+        git=mock_git,
         ratchet=providers.Object(fake_ratchet),
     ):
 
@@ -99,28 +112,57 @@ def subject_with_args(
         container.unwire()
 
 
-def test_affected_command_prints_the_affected_files(
-    subject_with_args,
-    container,
-    mock_catalog,
-    capsys,
+def test_affected_command_prints_the_images_changed_since_the_ref(
+    subject_with_args, container, mock_stack_tree, mock_git, capsys
 ):
-    mock_catalog.matrix.return_value = [{"warden": {"test": "docker-compose.yml"}}]
-    result = subject_with_args(
-        ["ci", "affected", "file1", "file2", "--all-if-changed", "a/**", "--all-if-changed", "b"]
-    )
+    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_git.changed_since.return_value = [PurePosixPath("stacks/apps/warden/app/main.py")]
+
+    result = subject_with_args(["ci", "affected", "--since", "HEAD"])
 
     assert result == 0
     assert is_container_setup(container, os.path.abspath("."))
-    mock_catalog.matrix.assert_called_once_with(["file1", "file2"], ["a/**", "b"])
-    assert capsys.readouterr().out == '[{"warden": {"test": "docker-compose.yml"}}]\n'
+    mock_git.changed_since.assert_called_once_with("HEAD")
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "service": "warden",
+            "image_name": "warden",
+            "context": "stacks/apps/warden",
+            "dockerfile": None,
+            "compose_file": "stacks/apps/warden/docker-compose.yml",
+            "stack_dir": "stacks/apps/warden",
+        }
+    ]
 
 
-def test_affected_command_propagates_the_error(subject_with_args, mock_catalog):
-    mock_catalog.matrix.side_effect = RuntimeError("Test error")
+def test_affected_command_prints_every_image_when_git_cannot_diff_the_ref(
+    subject_with_args, mock_stack_tree, mock_git, capsys
+):
+    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_git.changed_since.side_effect = GitError("fatal: bad revision 'gone'", 128)
+
+    result = subject_with_args(["ci", "affected", "--since", "gone"])
+
+    assert result == 0
+    assert [e["service"] for e in json.loads(capsys.readouterr().out)] == ["warden", "fiber"]
+
+
+def test_affected_command_prints_every_image_for_the_null_sha_without_asking_git(
+    subject_with_args, mock_stack_tree, mock_git, capsys
+):
+    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+
+    result = subject_with_args(["ci", "affected", "--since", "0" * 40])
+
+    assert result == 0
+    mock_git.changed_since.assert_not_called()
+    assert [e["service"] for e in json.loads(capsys.readouterr().out)] == ["warden", "fiber"]
+
+
+def test_affected_command_propagates_the_error(subject_with_args, mock_stack_tree):
+    mock_stack_tree.stacks.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
-        subject_with_args(["ci", "affected", "file1", "file2"])
-    mock_catalog.matrix.assert_called_once_with(["file1", "file2"], [])
+        subject_with_args(["ci", "affected"])
 
 
 SELECTED_PROJECTS = [

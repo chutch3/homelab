@@ -10,12 +10,19 @@ from pathlib import PurePosixPath
 
 from dependency_injector.wiring import Provide, inject
 
-from ci.affected import UnitCatalog
+from ci.affected import (
+    UnitCatalog,
+    affected,
+    buildable,
+    dedupe_by_repository,
+    matches_any,
+    matrix_entry,
+)
 from ci.apptests import SuiteRunner
 from ci.containers import Container
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
-from ci.git import GitError
+from ci.git import Git, GitError
 from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
@@ -25,13 +32,33 @@ from ci.testing.filters import SelectionError
 log = logging.getLogger(__name__)
 
 
+def _changed(args: argparse.Namespace, git: Git) -> list[PurePosixPath] | None:
+    """The files changed since ``--since``, or None to treat everything as changed.
+
+    None when there is no ref to compare against: no ``--since``, the null SHA
+    of a branch's first push, or a ref git cannot diff against. Also None when a
+    changed file matches an ``--all-if-changed`` glob.
+    """
+    if args.since is None or set(args.since) == {"0"}:
+        return None
+    try:
+        changed = git.changed_since(args.since)
+    except GitError as error:
+        log.info("%s; treating everything as changed", error)
+        return None
+    if matches_any(changed, args.all_if_changed):
+        return None
+    return changed
+
+
 @inject
 def _cmd_affected(
     args: argparse.Namespace,
-    catalog: UnitCatalog = Provide[Container.catalog],
+    tree: StackTree = Provide[Container.stack_tree],
+    git: Git = Provide[Container.git],
 ) -> int:
-    changed = args.files or [line.strip() for line in sys.stdin if line.strip()]
-    print(json.dumps(catalog.matrix(changed, args.all_if_changed)))
+    services = affected(buildable(tree.stacks()), _changed(args, git))
+    print(json.dumps([matrix_entry(s) for s in dedupe_by_repository(services)]))
     return 0
 
 
@@ -133,7 +160,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     aff = sub.add_parser(
-        "affected", parents=[common, by_change], help="print the affected build matrix as JSON"
+        "affected", parents=[common], help="print the affected build matrix as JSON"
+    )
+    aff.add_argument(
+        "--since",
+        default=None,
+        metavar="REF",
+        help="only images with changes since this git ref; omit for every image",
+    )
+    aff.add_argument(
+        "--all-if-changed",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="select every image if any changed file matches GLOB (repeatable)",
     )
     aff.set_defaults(func=_cmd_affected)
 

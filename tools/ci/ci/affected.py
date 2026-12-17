@@ -14,13 +14,15 @@ from __future__ import annotations
 
 import fnmatch
 import os
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 from fsspec import AbstractFileSystem
+
+from ci.stackgraph import Service, Stack
 
 
 # Roots walked for buildable units — recursive, so the monitoring stack
@@ -99,10 +101,53 @@ def affected_units(changed_files: list[str], units: list[Unit]) -> list[Unit]:
     ]
 
 
-def matches_any(changed_files: list[str], globs: Sequence[str]) -> bool:
+def matches_any(changed_files: Iterable[str | PurePosixPath], globs: Sequence[str]) -> bool:
     """True if any changed file matches any of the globs."""
-    changed = [_norm(f) for f in changed_files]
+    changed = [_norm(str(f)) for f in changed_files]
     return any(_match(path, glob) for glob in globs for path in changed)
+
+
+def buildable(stacks: dict[str, Stack]) -> list[Service]:
+    """Every service this repo builds an image for, in stack order."""
+    return [s for stack in stacks.values() for s in stack.services if s.build]
+
+
+def affected(
+    services: list[Service], changed: Collection[PurePosixPath] | None
+) -> list[Service]:
+    """The services whose ``watch`` globs a changed file matches.
+
+    Args:
+        services: The buildable services to choose from.
+        changed: Repo-relative changed files, or None when everything changed.
+
+    Returns:
+        The affected services, in their original order.
+    """
+    if changed is None:
+        return services
+    return [s for s in services if s.build and matches_any(changed, s.build.watch)]
+
+
+def dedupe_by_repository(services: list[Service]) -> list[Service]:
+    """One service per image repository, so an image shared by two services builds once."""
+    seen: dict[str, Service] = {}
+    for service in services:
+        seen.setdefault(service.image_repository, service)
+    return list(seen.values())
+
+
+def matrix_entry(service: Service) -> dict[str, str | None]:
+    """The build-matrix entry the workflow reads for one service."""
+    assert service.build is not None
+    return {
+        "service": service.name,
+        "image_name": service.image_name,
+        "context": service.build.context,
+        "dockerfile": service.build.dockerfile,
+        "compose_file": service.build.compose_file,
+        "stack_dir": service.build.stack_dir,
+    }
 
 
 def dedupe_by_image(units: list[Unit]) -> list[Unit]:

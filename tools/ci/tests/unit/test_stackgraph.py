@@ -17,6 +17,8 @@ from fsspec import AbstractFileSystem
 
 from ci.git import Git
 from ci.stackgraph import (
+    Build,
+    Service,
     Stack,
     StackTree,
     UnresolvedGraph,
@@ -236,6 +238,50 @@ class TestStackTree:
         assert sorted(reads) == sorted(set(reads))
         assert len(reads) == 3
 
+    def test_reads_a_build_resolving_paths_and_defaulting_watch_to_the_stack_dir(
+        self, subject, filesystem
+    ):
+        self._seed(filesystem, warden=(
+            "services:\n  warden:\n    image: ghcr.io/ns/warden:1.4.0\n"
+            "    build:\n      context: .\n      dockerfile: app/Dockerfile\n"
+        ))
+        assert subject.stacks()["warden"].services == (
+            Service("warden", "ghcr.io/ns/warden:1.4.0", Build(
+                context="stacks/apps/warden",
+                dockerfile="app/Dockerfile",
+                watch=("stacks/apps/warden/**",),
+                compose_file="stacks/apps/warden/docker-compose.yml",
+                stack_dir="stacks/apps/warden",
+            )),
+        )
+
+    def test_reads_an_explicit_watch_a_parent_context_and_a_pulled_service(
+        self, subject, filesystem
+    ):
+        self._seed(filesystem, **{"code-server": (
+            "services:\n  code-server:\n    image: ghcr.io/ns/homelab-devbox:1.2.0\n"
+            "    build:\n      context: ../../../images/devbox\n"
+            "    x-homelab:\n      watch: [stacks/apps/code-server/**, images/devbox/**]\n"
+            "  sidecar:\n    image: redis:7\n"
+        )})
+        code_server, sidecar = subject.stacks()["code-server"].services
+        assert code_server.build is not None
+        assert code_server.build.context == "images/devbox"
+        assert code_server.build.watch == ("stacks/apps/code-server/**", "images/devbox/**")
+        assert sidecar == Service("sidecar", "redis:7", None)
+
+    def test_reads_a_build_given_as_just_its_context(self, subject, filesystem):
+        self._seed(filesystem, warden="services:\n  warden:\n    image: w\n    build: app\n")
+        (warden,) = subject.stacks()["warden"].services
+        assert warden.build is not None
+        assert (warden.build.context, warden.build.dockerfile) == ("stacks/apps/warden/app", None)
+
+    def test_an_empty_build_builds_from_the_stack_dir(self, subject, filesystem):
+        self._seed(filesystem, warden="services:\n  warden:\n    image: w\n    build: {}\n")
+        (warden,) = subject.stacks()["warden"].services
+        assert warden.build is not None
+        assert warden.build.context == "stacks/apps/warden"
+
     def test_a_name_used_in_both_roots_fails_rather_than_shadowing(self, subject, filesystem):
         filesystem.pipe_file(f"{ROOT}/stacks/dns/docker-compose.yml", DECLARED.encode())
         filesystem.pipe_file(f"{ROOT}/stacks/apps/dns/docker-compose.yml", DECLARED.encode())
@@ -250,6 +296,8 @@ class TestStackTree:
             ("x-homelab: [reverse-proxy]\nservices: {}\n", "must be a mapping"),
             ("services: [\n  unclosed\n", "not valid YAML"),
             ("- just\n- a list\n", "not a mapping"),
+            ("services:\n    a:\n        build: [app]\n", "a: build must be"),
+            ("services: [a]\n", "services must be a mapping"),
         ],
     )
     def test_a_malformed_declaration_fails_naming_the_stack_and_the_problem(
