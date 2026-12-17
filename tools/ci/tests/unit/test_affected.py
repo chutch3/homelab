@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 
 import pytest
-from conftest import make_stack
+from conftest import make_stack, paths
 
 from ci.affected import affected, buildable, dedupe_by_repository, image_names, matches_any, reach
 from ci.stackgraph import Build, Service
@@ -134,10 +134,6 @@ def test_templated_tag_with_default_is_stripped():
     assert templated.image_name == "warden"
     assert templated.image_repository == "${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/warden"
 
-
-def paths(*changed: str) -> list[PurePosixPath]:
-    """Changed files, as git reports them."""
-    return [PurePosixPath(p) for p in changed]
 
 
 def built(*services: Service) -> list[tuple[Service, Build]]:

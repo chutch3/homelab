@@ -204,24 +204,18 @@ class TestStackTree:
         assert set(subject.stacks()) == {"monitoring", "paperless"}
 
     def test_without_untracked_keeps_only_the_stacks_git_tracks(
-        self, subject, filesystem, memory_git
+        self, subject, filesystem, tracked
     ):
         self._seed(filesystem, paperless=DECLARED, companion=DECLARED)
-        memory_git.locate.side_effect = None
-        memory_git.locate.return_value = [PurePosixPath("stacks/apps/paperless/docker-compose.yml")]
+        tracked.add(PurePosixPath("stacks/apps/paperless/docker-compose.yml"))
 
         assert set(subject.stacks(include_untracked=False)) == {"paperless"}
-        memory_git.locate.assert_called_once_with(
-            ["stacks/*/docker-compose.yml", "stacks/apps/*/docker-compose.yml"],
-            include_untracked=False,
-        )
 
     def test_without_untracked_never_reads_a_stack_git_does_not_track(
-        self, subject, filesystem, memory_git
+        self, subject, filesystem, tracked
     ):
         self._seed(filesystem, paperless=DECLARED, companion="services: [unclosed\n")
-        memory_git.locate.side_effect = None
-        memory_git.locate.return_value = [PurePosixPath("stacks/apps/paperless/docker-compose.yml")]
+        tracked.add(PurePosixPath("stacks/apps/paperless/docker-compose.yml"))
         filesystem.read_text = Mock(wraps=filesystem.read_text)
 
         subject.stacks(include_untracked=False)

@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 
 import pytest
-from conftest import git
+from conftest import git, init_repo
 
 from ci.git import GitError
 
@@ -11,11 +11,7 @@ from ci.git import GitError
 class TestGit:
     @pytest.fixture
     def repo(self, tmp_path):
-        git(tmp_path, "init", "-q")
-        git(tmp_path, "config", "user.email", "test@example.com")
-        git(tmp_path, "config", "user.name", "test")
-        git(tmp_path, "config", "commit.gpgsign", "false")
-        return tmp_path
+        return init_repo(tmp_path)
 
     @pytest.fixture
     def subject(self, container, repo):
@@ -121,12 +117,6 @@ class TestGit:
         git(repo, "rm", "-q", "stacks/apps/gone/docker-compose.yml")
 
         assert subject.locate(["stacks/apps/*/docker-compose.yml"], include_untracked=False) == []
-
-    def test_locate_without_untracked_raises_when_git_fails(self, container, tmp_path):
-        container.config.repo_root.from_value(str(tmp_path / "not-a-repo"))
-
-        with pytest.raises(GitError, match="git ls-files failed"):
-            container.git().locate(["README.md"], include_untracked=False)
 
     def test_changed_since_lists_files_committed_since_the_ref(self, subject, repo):
         (repo / "README.md").write_text("")

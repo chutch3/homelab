@@ -34,7 +34,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 HEALTHY = 'services:\n    a:\n        healthcheck:\n            test: ["CMD", "true"]\n'
 BARE = "services:\n    a:\n        image: alpine\n"
 TRAEFIK_LABEL = 'services:\n    a:\n        deploy:\n            labels: ["traefik.enable=true"]\n'
-BUILT_HERE = "services:\n    app:\n        image: ghcr.io/ns/app:1.0.0\n        build:\n            context: .\n"
 
 
 class FixedClock:
@@ -73,14 +72,25 @@ def filesystem() -> Generator[MemoryFileSystem, None, None]:
 
 
 @pytest.fixture
-def memory_git(filesystem: MemoryFileSystem) -> Mock:
-    """Git over the in-memory tree, where every file counts as tracked."""
+def tracked() -> set[PurePosixPath]:
+    """The repo-relative files `memory_git` reports as tracked. Add to it in a test."""
+    return set()
+
+
+@pytest.fixture
+def memory_git(filesystem: MemoryFileSystem, tracked: set[PurePosixPath]) -> Mock:
+    """Git over the in-memory tree: every file is in the working tree, `tracked` in the index."""
+
+    def locate(patterns: list[str], include_untracked: bool = True) -> list[PurePosixPath]:
+        found = {
+            PurePosixPath(path).relative_to(ROOT)
+            for pattern in patterns
+            for path in filesystem.glob(f"{ROOT}/{pattern}")
+        }
+        return sorted(found if include_untracked else found & tracked)
+
     git = Mock(spec=Git)
-    git.locate.side_effect = lambda patterns, include_untracked=True: sorted(
-        PurePosixPath(path).relative_to(ROOT)
-        for pattern in patterns
-        for path in filesystem.glob(f"{ROOT}/{pattern}")
-    )
+    git.locate.side_effect = locate
     return git
 
 
@@ -177,3 +187,31 @@ def write_file(root: Path, path: str, text: str = "") -> None:
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text)
+
+
+def init_repo(root: Path) -> Path:
+    """A throwaway git repository that can commit without the user's config."""
+    git(root, "init", "-q")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "test")
+    git(root, "config", "commit.gpgsign", "false")
+    return root
+
+
+def commit_all(root: Path, message: str = "base") -> None:
+    """Commit everything in the working tree."""
+    git(root, "add", ".")
+    git(root, "commit", "-q", "-m", message)
+
+
+def built_here(name: str = "app") -> str:
+    """A compose file whose one service builds its image from the stack's directory."""
+    return (
+        f"services:\n    {name}:\n        image: ghcr.io/ns/{name}:1.0.0\n"
+        "        build:\n            context: .\n"
+    )
+
+
+def paths(*changed: str) -> list[PurePosixPath]:
+    """Repo-relative paths."""
+    return [PurePosixPath(p) for p in changed]

@@ -4,14 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BUILT_HERE, git, run_ci, write_file
+from conftest import built_here, git, run_ci, write_file
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     git(tmp_path, "init", "-q")
-    write_file(tmp_path, "stacks/apps/app/docker-compose.yml", BUILT_HERE)
-    write_file(tmp_path, "stacks/apps/twin/docker-compose.yml", BUILT_HERE)
+    write_file(tmp_path, "stacks/apps/app/docker-compose.yml", built_here())
+    write_file(tmp_path, "stacks/apps/twin/docker-compose.yml", built_here())
     write_file(tmp_path, "stacks/apps/pulled/docker-compose.yml", "services:\n    a:\n        image: redis:7\n")
     return tmp_path
 
@@ -25,7 +25,7 @@ def test_images_lists_each_image_this_repository_builds_once(repo):
 
 def test_images_leaves_out_a_stack_git_ignores(repo):
     write_file(repo, ".gitignore", "stacks/apps/scratch/\n")
-    write_file(repo, "stacks/apps/scratch/docker-compose.yml", BUILT_HERE.replace("app", "scratch"))
+    write_file(repo, "stacks/apps/scratch/docker-compose.yml", built_here("scratch"))
 
     result = run_ci(repo, "images")
 

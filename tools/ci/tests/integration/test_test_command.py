@@ -6,25 +6,21 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BUILT_HERE, git, run_ci, write_file
+from conftest import built_here, commit_all, init_repo, run_ci, write_file
 
 WORKFLOW = ".github/workflows/build.yml"
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    git(tmp_path, "init", "-q")
-    git(tmp_path, "config", "user.email", "test@example.com")
-    git(tmp_path, "config", "user.name", "test")
-    git(tmp_path, "config", "commit.gpgsign", "false")
-    write_file(tmp_path, "stacks/apps/app/docker-compose.yml", BUILT_HERE)
+    init_repo(tmp_path)
+    write_file(tmp_path, "stacks/apps/app/docker-compose.yml", built_here())
     write_file(tmp_path, "stacks/apps/app/Dockerfile", "FROM scratch\n")
     write_file(tmp_path, "stacks/apps/app/src/pyproject.toml")
     write_file(tmp_path, "stacks/apps/app/src/tests/test_app.py")
     write_file(tmp_path, "tools/ci/pyproject.toml")
     write_file(tmp_path, "tools/ci/tests/test_ci.py")
-    git(tmp_path, "add", ".")
-    git(tmp_path, "commit", "-q", "-m", "base")
+    commit_all(tmp_path)
     return tmp_path
 
 

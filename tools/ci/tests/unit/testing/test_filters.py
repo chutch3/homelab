@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 
 import pytest
+from conftest import paths
 from factories import SuiteFactory, TestProjectFactory
 
 from ci.models import SuiteKind, TestGroup, TestProject, Tier
@@ -284,8 +285,3 @@ def test_by_changes_keeps_project_order_whatever_order_changes_arrive():
 def at(*dirs: str) -> list[TestProject]:
     """A project in each directory, in the order given."""
     return [TestProjectFactory.build(path=PurePosixPath(d)) for d in dirs]
-
-
-def paths(*changed: str) -> list[PurePosixPath]:
-    """Repo-relative paths."""
-    return [PurePosixPath(p) for p in changed]

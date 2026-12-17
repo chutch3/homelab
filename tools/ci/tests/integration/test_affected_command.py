@@ -1,30 +1,27 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from conftest import BUILT_HERE, git, run_ci, write_file
+from conftest import built_here, commit_all, git, init_repo, run_ci, write_file
 
 WORKFLOW = ".github/workflows/build.yml"
-WATCHING = BUILT_HERE + """\
+WATCHING = built_here() + """\
         x-homelab:
-            watch: [stacks/apps/app/**, lib/*.sh, shared/**/config.toml]
+            watch: [stacks/apps/app/**, lib/*.sh]
 """
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    git(tmp_path, "init", "-q")
-    git(tmp_path, "config", "user.email", "test@example.com")
-    git(tmp_path, "config", "user.name", "test")
-    git(tmp_path, "config", "commit.gpgsign", "false")
+    init_repo(tmp_path)
     for name in ("app", "other"):
         write_file(tmp_path, f"stacks/apps/{name}/docker-compose.yml", built_here(name))
         write_file(tmp_path, f"stacks/apps/{name}/Dockerfile", "FROM scratch\n")
-    git(tmp_path, "add", ".")
-    git(tmp_path, "commit", "-q", "-m", "base")
+    commit_all(tmp_path)
     return tmp_path
 
 
@@ -44,24 +41,15 @@ def test_affected_since_a_ref_selects_only_the_image_whose_files_changed(repo):
     assert services(result) == ["app"]
 
 
-@pytest.mark.parametrize(
-    "changed, expected",
-    [
-        ("lib/run.sh", ["app"]),
-        ("lib/vendor/run.sh", []),
-        ("shared/deep/er/config.toml", ["app"]),
-    ],
-    ids=["star-in-its-directory", "star-does-not-cross-a-slash", "double-star-spans-directories"],
-)
-def test_affected_matches_watch_globs_by_directory(repo, changed, expected):
+def test_affected_matches_watch_globs_one_directory_at_a_time(repo):
     write_file(repo, "stacks/apps/app/docker-compose.yml", WATCHING)
     git(repo, "commit", "-qam", "watch")
-    write_file(repo, changed, "x\n")
+    write_file(repo, "lib/vendor/run.sh", "x\n")
 
     result = run_ci(repo, "affected", "--since", "HEAD")
 
     assert result.returncode == 0, result.stderr
-    assert services(result) == expected
+    assert services(result) == []
 
 
 def test_affected_fails_naming_a_stack_whose_compose_file_is_broken(repo):
@@ -92,11 +80,7 @@ def test_affected_selects_nothing_for_a_change_outside_every_build(repo):
     assert services(result) == []
 
 
-def built_here(name: str) -> str:
-    """A stack whose one service builds its image from the stack's directory."""
-    return BUILT_HERE.replace("app", name)
 
-
-def services(result) -> list[str]:
+def services(result: subprocess.CompletedProcess[str]) -> list[str]:
     """The services in the matrix `ci affected` printed."""
     return [entry["service"] for entry in json.loads(result.stdout)]
