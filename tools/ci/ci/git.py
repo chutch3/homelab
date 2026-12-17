@@ -1,4 +1,5 @@
 import subprocess
+from collections.abc import Collection
 from pathlib import PurePosixPath
 
 
@@ -71,43 +72,32 @@ class Git:
             raise
         return commit
 
-    def locate(self, filenames: set[str]) -> list[PurePosixPath]:
-        """Find files with these names anywhere in the working tree.
+    def locate(
+        self, patterns: Collection[str], *, include_untracked: bool = True
+    ) -> list[PurePosixPath]:
+        """Find the working tree's files matching these globs.
 
-        Includes tracked and untracked files git doesn't ignore, and leaves
-        out files deleted from the working tree.
+        Leaves out files git ignores and files deleted from the working tree.
 
         Args:
-            filenames: Bare filenames such as ``pyproject.toml``, matched at any depth.
+            patterns: Repo-relative globs. ``*`` stays inside one directory;
+                ``**`` spans any number, e.g. ``**/pyproject.toml``.
+            include_untracked: False keeps only the files git tracks — what the
+                next commit holds.
 
         Returns:
-            Sorted repo-relative paths, root-level files included.
+            Sorted repo-relative paths.
 
         Raises:
             GitError: If git fails.
         """
-        if not filenames:
+        if not patterns:
             return []
-        pathspecs = [f":(glob)**/{name}" for name in filenames]
-        present = self._run_git(
-            "ls-files", "--cached", "--others", "--exclude-standard", "--", *pathspecs
-        )
+        pathspecs = [f":(glob){pattern}" for pattern in patterns]
+        listing = ["--cached", "--others", "--exclude-standard"] if include_untracked else ["--cached"]
+        present = self._run_git("ls-files", *listing, "--", *pathspecs)
         deleted = self._run_git("ls-files", "--deleted", "--", *pathspecs)
         return sorted(PurePosixPath(path) for path in set(present) - set(deleted))
-
-    def tracked_files(self) -> set[PurePosixPath]:
-        """List every file git tracks — what the next commit holds.
-
-        Includes committed files and newly added ones; leaves out untracked
-        files and files staged for deletion.
-
-        Returns:
-            Repo-relative paths.
-
-        Raises:
-            GitError: If git fails.
-        """
-        return {PurePosixPath(path) for path in self._run_git("ls-files", "--cached")}
 
     def changed_since(self, ref: str) -> list[PurePosixPath]:
         """List the files changed since this branch left a git ref.

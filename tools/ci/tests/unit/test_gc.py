@@ -63,12 +63,13 @@ class TestRegistryGc:
     )
 
     @pytest.fixture
-    def subject(self, container, filesystem, clock):
+    def subject(self, container, filesystem, clock, memory_git):
         filesystem.pipe_file(
             f"{ROOT}/stacks/apps/warden/docker-compose.yml", self.IMAGE_COMPOSE.encode()
         )
         clock.timestamp = NOW
-        return container.registry_gc()
+        with container.override_providers(git=memory_git):
+            yield container.registry_gc()
 
     def _listing(self, versions):
         return CommandResult(0, stdout=json.dumps(versions))

@@ -132,9 +132,10 @@ class StackTree:
 
         Args:
             include_untracked: False keeps only the stacks whose compose file git
-                tracks — what the next commit holds. The others are never read.
-                Tracked files are still read from disk, so unstaged edits count;
-                pre-commit stashes those before its hooks run.
+                tracks — what the next commit holds. Either way, files git
+                ignores are left out and nothing else is read. Tracked files
+                are still read from disk, so unstaged edits count; pre-commit
+                stashes those before its hooks run.
 
         Returns:
             Each stack's parsed compose file and declarations.
@@ -142,13 +143,11 @@ class StackTree:
         Raises:
             UnresolvedGraph: If two stacks share a name or a declaration is malformed.
         """
-        paths = {
-            Path(p)
-            for stack_root in STACK_ROOTS
-            for p in self._fs.glob(f"{self._root / stack_root}/*/docker-compose.yml")
-        }
-        if not include_untracked:
-            paths &= {self._root / p for p in self._git.tracked_files()}
+        found = self._git.locate(
+            [f"{stack_root}/*/docker-compose.yml" for stack_root in STACK_ROOTS],
+            include_untracked=include_untracked,
+        )
+        paths = {self._root / p for p in found}
         stacks: dict[str, Stack] = {}
         for path in sorted(paths):
             name = path.parent.name

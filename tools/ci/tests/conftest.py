@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Generator
 from unittest.mock import Mock
 
@@ -23,6 +23,7 @@ from fsspec.implementations.memory import MemoryFileSystem
 
 from ci.adapters import CommandResult
 from ci.containers import Container
+from ci.git import Git
 from ci.ports import CommandRunner
 from ci.stackgraph import Build, Service, Stack
 
@@ -69,6 +70,18 @@ def filesystem() -> Generator[MemoryFileSystem, None, None]:
     yield fs
     fs.store.clear()
     fs.pseudo_dirs[:] = [""]
+
+
+@pytest.fixture
+def memory_git(filesystem: MemoryFileSystem) -> Mock:
+    """Git over the in-memory tree, where every file counts as tracked."""
+    git = Mock(spec=Git)
+    git.locate.side_effect = lambda patterns, include_untracked=True: sorted(
+        PurePosixPath(path).relative_to(ROOT)
+        for pattern in patterns
+        for path in filesystem.glob(f"{ROOT}/{pattern}")
+    )
+    return git
 
 
 @pytest.fixture

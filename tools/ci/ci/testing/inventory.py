@@ -39,7 +39,7 @@ class Inventory:
 
     def _discovered(self) -> list[Project]:
         """Every test project, sorted by path."""
-        manifests = self._git.locate({l.manifest for l in self._languages})
+        manifests = self._git.locate([f"**/{l.manifest}" for l in self._languages])
         suites: dict[PurePosixPath, list[Suite]] = {}
         for language in self._languages:
             for manifest in manifests:

@@ -15,7 +15,6 @@ import pytest
 from conftest import ROOT, TRAEFIK_LABEL, make_stack
 from fsspec import AbstractFileSystem
 
-from ci.git import Git
 from ci.stackgraph import (
     Build,
     Service,
@@ -186,12 +185,8 @@ class TestStackTree:
     """`StackTree` — reading and validating the declarations off the filesystem."""
 
     @pytest.fixture
-    def git(self) -> Mock:
-        return Mock(spec=Git)
-
-    @pytest.fixture
-    def subject(self, filesystem, git):
-        return StackTree(filesystem, git, ROOT)
+    def subject(self, filesystem, memory_git):
+        return StackTree(filesystem, memory_git, ROOT)
 
     def test_reads_the_declared_requires(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED)
@@ -208,20 +203,25 @@ class TestStackTree:
         )
         assert set(subject.stacks()) == {"monitoring", "paperless"}
 
-    def test_without_untracked_keeps_only_the_stacks_git_tracks(self, subject, filesystem, git):
+    def test_without_untracked_keeps_only_the_stacks_git_tracks(
+        self, subject, filesystem, memory_git
+    ):
         self._seed(filesystem, paperless=DECLARED, companion=DECLARED)
-        git.tracked_files.return_value = {
-            PurePosixPath("README.md"),
-            PurePosixPath("stacks/apps/paperless/docker-compose.yml"),
-        }
+        memory_git.locate.side_effect = None
+        memory_git.locate.return_value = [PurePosixPath("stacks/apps/paperless/docker-compose.yml")]
 
         assert set(subject.stacks(include_untracked=False)) == {"paperless"}
+        memory_git.locate.assert_called_once_with(
+            ["stacks/*/docker-compose.yml", "stacks/apps/*/docker-compose.yml"],
+            include_untracked=False,
+        )
 
     def test_without_untracked_never_reads_a_stack_git_does_not_track(
-        self, subject, filesystem, git
+        self, subject, filesystem, memory_git
     ):
         self._seed(filesystem, paperless=DECLARED, companion="services: [unclosed\n")
-        git.tracked_files.return_value = {PurePosixPath("stacks/apps/paperless/docker-compose.yml")}
+        memory_git.locate.side_effect = None
+        memory_git.locate.return_value = [PurePosixPath("stacks/apps/paperless/docker-compose.yml")]
         filesystem.read_text = Mock(wraps=filesystem.read_text)
 
         subject.stacks(include_untracked=False)

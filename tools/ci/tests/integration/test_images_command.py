@@ -23,6 +23,16 @@ def test_images_lists_each_image_this_repository_builds_once(repo):
     assert result.stdout == "app\n"
 
 
+def test_images_leaves_out_a_stack_git_ignores(repo):
+    write_file(repo, ".gitignore", "stacks/apps/scratch/\n")
+    write_file(repo, "stacks/apps/scratch/docker-compose.yml", BUILT_HERE.replace("app", "scratch"))
+
+    result = run_ci(repo, "images")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "app\n"
+
+
 def test_images_fails_naming_a_stack_whose_compose_file_is_broken(repo):
     write_file(repo, "stacks/apps/broken/docker-compose.yml", "services: [unclosed\n")
 

@@ -48,10 +48,11 @@ class TestDeployPlanner:
     """`DeployPlanner` — the plan it builds, and the plan it prints."""
 
     @pytest.fixture
-    def subject(self, container, filesystem):
+    def subject(self, container, filesystem, memory_git):
         for rel, text in TREE.items():
             filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
-        return container.planner()
+        with container.override_providers(git=memory_git):
+            yield container.planner()
 
     @pytest.fixture
     def live(self, mock_command_runner):

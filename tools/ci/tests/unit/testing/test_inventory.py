@@ -62,7 +62,7 @@ class TestInventory:
             )
         ]
 
-        mock_git.locate.assert_called_once_with({"pyproject.toml", "package.json"})
+        mock_git.locate.assert_called_once_with(["**/pyproject.toml", "**/package.json"])
         python.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
         js.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
 
