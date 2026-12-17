@@ -55,11 +55,16 @@ class Service:
         created: tuple[str, ...] = (),
     ) -> "Service":
         """An unreadable replicas column counts as no evidence, not as zero."""
-        began = datetime.fromisoformat(started) if started else None
-        tasks = tuple(datetime.fromisoformat(c) for c in created)
-        if match := REPLICAS.match(replicas):
-            return cls(name, stack, int(match.group(1)), int(match.group(2)), update, began, tasks)
-        return cls(name, stack, running=None, desired=None, update=update, started=began, created=tasks)
+        match = REPLICAS.match(replicas)
+        return cls(
+            name,
+            stack,
+            running=int(match.group(1)) if match else None,
+            desired=int(match.group(2)) if match else None,
+            update=update,
+            started=datetime.fromisoformat(started) if started else None,
+            created=tuple(datetime.fromisoformat(c) for c in created),
+        )
 
     @property
     def at_desired_replicas(self) -> bool:
@@ -72,9 +77,11 @@ class Service:
 
     @property
     def converged(self) -> bool:
-        return self.at_desired_replicas and self.settled and not any(
-            self.started and created < self.started for created in self.created
-        )
+        return self.at_desired_replicas and self.settled and self.on_current_spec
+
+    @property
+    def on_current_spec(self) -> bool:
+        return self.started is None or all(c >= self.started for c in self.created)
 
 
 def stack_states(services: list[Service]) -> dict[str, StackState]:

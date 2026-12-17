@@ -9,6 +9,7 @@ assert the exact argv as well as the result: a plan must only ever list.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -119,29 +120,42 @@ class TestDocker:
             name="authentik_server", replicas="1/1", stack="authentik", update="none"
         )
 
-    def test_services_reads_when_the_running_tasks_of_updated_services_were_created(
-        self, subject: Docker, mock_command_runner: Mock
-    ):
+    @pytest.fixture
+    def updated(self, mock_command_runner: Mock) -> None:
+        """One service mid-way through a paused update, with one running task."""
         mock_command_runner.run.side_effect = [
-            listed(("authentik_server", "1/1"), ("dns_dns-server", "1/1")),
-            inspected(
-                ("authentik_server", "authentik", "paused", "2026-12-14T02:09:34Z"),
-                ("dns_dns-server", "dns", "none"),
-            ),
+            listed(("authentik_server", "1/1")),
+            inspected(("authentik_server", "authentik", "paused", "2026-12-14T02:09:34Z")),
             _lines({"ID": "task-1"}),
             _lines({"Service": "authentik_server", "Created": "2026-12-14T02:10:19Z"}),
         ]
 
-        actual = {service.name: service for service in subject.services()}
+    def test_services_reads_when_an_updated_service_s_update_began(
+        self, subject: Docker, updated: None
+    ):
+        [actual] = subject.services()
+        assert actual.started == datetime(2026, 12, 14, 2, 9, 34, tzinfo=UTC)
 
-        assert actual["authentik_server"] == Service.from_row(
-            name="authentik_server", replicas="1/1", stack="authentik", update="paused",
-            started="2026-12-14T02:09:34Z", created=("2026-12-14T02:10:19Z",),
-        )
-        assert actual["dns_dns-server"].created == ()
-        assert [c.args[0][:3] + c.args[0][-1:] for c in mock_command_runner.run.call_args_list[2:]] == [
-            ["docker", "service", "ps", "authentik_server"],
-            ["docker", "inspect", "--format", "task-1"],
+    def test_services_reads_when_an_updated_service_s_running_tasks_were_created(
+        self, subject: Docker, updated: None
+    ):
+        [actual] = subject.services()
+        assert actual.created == (datetime(2026, 12, 14, 2, 10, 19, tzinfo=UTC),)
+
+    def test_services_inspects_no_tasks_when_an_updated_service_has_none_running(
+        self, subject: Docker, mock_command_runner: Mock
+    ):
+        mock_command_runner.run.side_effect = [
+            listed(("authentik_server", "0/1")),
+            inspected(("authentik_server", "authentik", "paused", "2026-12-14T02:09:34Z")),
+            _lines(),
+            _lines(),
+        ]
+        subject.services()
+        assert [call.args[0][:3] for call in mock_command_runner.run.call_args_list] == [
+            ["docker", "service", "ls"],
+            ["docker", "service", "inspect"],
+            ["docker", "service", "ps"],
         ]
 
     def test_services_pairs_by_name_when_a_service_is_pruned_between_the_two_reads(

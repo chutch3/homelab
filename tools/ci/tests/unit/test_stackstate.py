@@ -7,6 +7,8 @@ docker: these are facts in, verdict out.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from ci.stackstate import Service, StackState, stack_states
@@ -20,6 +22,17 @@ def service(name: str, stack: str, replicas: str = "1/1", update: str = "none") 
 
 def test_service_reads_running_over_desired_from_the_replicas_column():
     assert (service("a_b", "a", "2/3").running, service("a_b", "a", "2/3").desired) == (2, 3)
+
+
+def test_service_reads_its_update_and_task_times_as_docker_writes_them():
+    subject = Service.from_row(
+        "a_b", "a", "1/1", "paused",
+        started="2026-12-14T02:09:34.661984095Z", created=("2026-12-13T18:00:00.5Z",),
+    )
+    assert (subject.started, subject.created) == (
+        datetime(2026, 12, 14, 2, 9, 34, 661984, tzinfo=UTC),
+        (datetime(2026, 12, 13, 18, 0, 0, 500000, tzinfo=UTC),),
+    )
 
 
 def test_service_ignores_the_placement_suffix_swarm_appends():
@@ -49,6 +62,19 @@ def test_service_whose_update_has_not_landed_is_not_settled(update):
 @pytest.mark.parametrize("update", ["none", "completed", "paused"])
 def test_service_at_desired_replicas_with_a_finished_update_is_converged(update):
     assert service("a_b", "a", "1/1", update).converged
+
+
+@pytest.mark.parametrize("age,converged", [
+    pytest.param(timedelta(seconds=-1), False, id="created-before-the-update-began"),
+    pytest.param(timedelta(0), True, id="created-as-the-update-began"),
+])
+def test_service_is_converged_only_when_no_task_predates_its_update(age, converged):
+    began = datetime(2026, 12, 14, 2, 9, 34, tzinfo=UTC)
+    subject = Service(
+        "a_b", "a", running=1, desired=1, update="paused",
+        started=began, created=(began + age,),
+    )
+    assert subject.converged is converged
 
 
 # ── stack_states: the verdict per stack ─────────────────────────────────────
