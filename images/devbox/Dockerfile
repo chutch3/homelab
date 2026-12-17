@@ -3,7 +3,7 @@
 # Empty installer versions and npm latest values remain floating.
 # Consume each ARG near its install step to preserve earlier build caches.
 ARG KUBECTL_VERSION=v1.37.4
-ARG YQ_VERSION=""
+ARG YQ_VERSION=v4.54.1
 ARG MCLI_RELEASE=RELEASE.2026-09-16T00-00-00Z
 ARG MCLI_VERSION=20260916000000.0.0
 ARG MCLI_SHA256=4ba2814fd5507fbe6b4d237c359750b9119d28d7217495fa5b48002fcbd397ef
