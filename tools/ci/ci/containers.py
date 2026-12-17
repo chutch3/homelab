@@ -12,7 +12,7 @@ from ci.gc import RegistryGc
 from ci.git import Git
 from ci.idempotence import IdempotenceCheck
 from ci.stackcheck import load_ratchet
-from ci.stackgraph import DependencyGraph, StackTree
+from ci.stackgraph import StackTree
 from ci.testing.inventory import Inventory
 from ci.testing.language import JsLanguage, PythonLanguage
 
@@ -54,9 +54,8 @@ class Container(containers.DeclarativeContainer):
     stack_tree = providers.Singleton(
         StackTree, filesystem=filesystem, git=git, repo_root=config.repo_root
     )
-    graph = providers.Singleton(DependencyGraph)
     ratchet = providers.Factory(
         load_ratchet, filesystem=filesystem, repo_root=config.repo_root
     )
     docker = providers.Singleton(Docker, commands=commands)
-    planner = providers.Factory(DeployPlanner, tree=stack_tree, graph=graph, docker=docker)
+    planner = providers.Factory(DeployPlanner, tree=stack_tree, docker=docker)

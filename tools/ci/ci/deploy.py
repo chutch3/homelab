@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ci.docker import ClusterUnreachable, Docker
-from ci.stackgraph import DependencyGraph, StackTree, UnresolvedGraph
+from ci.stackgraph import StackTree, UnresolvedGraph, declared_edges, deploy_order, required_by
 from ci.stackstate import StackState, stack_states
 
 log = logging.getLogger(__name__)
@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 class Origin(Enum):
     """How a stack got into the plan — the cause, never the action."""
 
-    TARGET = "target"  # named on the command line
+    TARGET = "target"
     DEPENDENCY = "dependency"  # pulled in behind a target
     WHOLE_TREE = "whole-tree"  # no targets named, so the plan is everything
 
@@ -62,18 +62,15 @@ class PlanRow:
 
 
 class DeployPlanner:
-    def __init__(self, tree: StackTree, graph: DependencyGraph, docker: Docker) -> None:
+    def __init__(self, tree: StackTree, docker: Docker) -> None:
         self._tree = tree
-        self._graph = graph
         self._docker = docker
 
     def rows(self, targets: list[str] | None = None) -> list[PlanRow]:
-        stacks = self._tree.stacks()
-        order = self._graph.resolve(stacks, targets)
+        edges = declared_edges(self._tree.stacks())
+        order = deploy_order(edges, targets)
         states = stack_states(self._docker.services())
-        # A full plan has no target to attribute anything to: nothing in it was
-        # named, so nothing in it is redeployed for having been asked for.
-        pulled_in = self._graph.required_by(stacks, targets) if targets else {}
+        pulled_in = required_by(edges, targets or [])
         named = set(targets or ())
         rows = []
         for stack in order:

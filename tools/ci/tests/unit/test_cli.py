@@ -20,7 +20,7 @@ from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
 from ci.models import Project, SuiteKind, TestGroup, Tier
 from ci.git import GitError
-from ci.stackgraph import DependencyGraph, StackTree, UnresolvedGraph
+from ci.stackgraph import StackTree, UnresolvedGraph
 from ci.testing.filters import SelectionError
 
 
@@ -61,12 +61,6 @@ def mock_stack_tree() -> Mock:
 
 
 @pytest.fixture
-def mock_dependency_graph() -> Mock:
-    mock = Mock(spec=DependencyGraph)
-    return mock
-
-
-@pytest.fixture
 def fake_ratchet() -> frozenset[str]:
     return frozenset({"stack1", "stack2"})
 
@@ -80,7 +74,6 @@ def subject_with_args(
     mock_idepotence_check,
     mock_deploy_planner,
     mock_stack_tree,
-    mock_dependency_graph,
     fake_ratchet,
 ) -> Generator[Callable[[list[str] | None], int], None, None]:
     original_argv = sys.argv.copy()
@@ -92,7 +85,6 @@ def subject_with_args(
         idempotence=mock_idepotence_check,
         planner=mock_deploy_planner,
         stack_tree=mock_stack_tree,
-        graph=mock_dependency_graph,
         ratchet=providers.Object(fake_ratchet),
     ):
 
@@ -376,7 +368,6 @@ def test_check_stacks_command_should_check_stack_invariants(
     subject_with_args,
     container,
     mock_stack_tree,
-    mock_dependency_graph,
     fake_ratchet,
 ):
     result = subject_with_args(["ci", "check-stacks"])
@@ -386,7 +377,7 @@ def test_check_stacks_command_should_check_stack_invariants(
 
     mock_stack_tree.stacks.assert_called_once_with(include_untracked=False)
     mock_check_stacks.assert_called_once_with(
-        mock_stack_tree.stacks.return_value, mock_dependency_graph, fake_ratchet
+        mock_stack_tree.stacks.return_value, fake_ratchet
     )
 
 
@@ -395,13 +386,12 @@ def test_check_stacks_command_propagates_the_error(
     mock_check_stacks,
     subject_with_args,
     mock_stack_tree,
-    mock_dependency_graph,
     fake_ratchet,
 ):
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "check-stacks"])
     mock_check_stacks.assert_called_once_with(
-        mock_stack_tree.stacks.return_value, mock_dependency_graph, fake_ratchet
+        mock_stack_tree.stacks.return_value, fake_ratchet
     )
 
 

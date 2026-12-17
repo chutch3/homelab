@@ -19,7 +19,7 @@ from ci.git import GitError
 from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
-from ci.stackgraph import DependencyGraph, StackTree, UnresolvedGraph
+from ci.stackgraph import StackTree, UnresolvedGraph
 from ci.testing.filters import SelectionError
 
 log = logging.getLogger(__name__)
@@ -103,7 +103,6 @@ def _cmd_plan(
 def _cmd_check_stacks(
     args: argparse.Namespace,
     tree: StackTree = Provide[Container.stack_tree],
-    graph: DependencyGraph = Provide[Container.graph],
     ratchet: frozenset[str] = Provide[Container.ratchet],
 ) -> int:
     try:
@@ -111,7 +110,7 @@ def _cmd_check_stacks(
     except (UnresolvedGraph, GitError) as error:
         log.error("✗ %s", error)
         return 1
-    return check_stacks(stacks, graph, ratchet)
+    return check_stacks(stacks, ratchet)
 
 
 def build_parser() -> argparse.ArgumentParser:
