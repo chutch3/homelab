@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import fnmatch
-import os
 from collections.abc import Collection, Iterable, Sequence
 from pathlib import PurePosixPath
 
@@ -9,9 +7,13 @@ from ci.stackgraph import Service, Stack
 
 
 def matches_any(changed_files: Iterable[str | PurePosixPath], globs: Sequence[str]) -> bool:
-    """True if any changed file matches any of the globs."""
-    changed = [_norm(str(f)) for f in changed_files]
-    return any(_match(path, glob) for glob in globs for path in changed)
+    """True if any changed file matches any of the globs.
+
+    ``*`` stays inside one directory; ``**`` spans any number of them, including none.
+    """
+    return any(
+        PurePosixPath(path).full_match(glob) for glob in globs for path in changed_files
+    )
 
 
 def buildable(stacks: dict[str, Stack]) -> list[Service]:
@@ -60,15 +62,3 @@ def matrix_entry(service: Service) -> dict[str, str | None]:
         "compose_file": service.build.compose_file,
         "stack_dir": service.build.stack_dir,
     }
-
-
-def _norm(path: str) -> str:
-    return os.path.normpath(path).replace(os.sep, "/")
-
-
-def _match(path: str, glob: str) -> bool:
-    """Match a repo-relative path against a watch glob, treating ``/**`` as a subtree."""
-    if glob.endswith("/**"):
-        prefix = glob[:-3]
-        return path == prefix or path.startswith(prefix + "/")
-    return fnmatch.fnmatch(path, glob)

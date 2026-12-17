@@ -4,7 +4,7 @@ from pathlib import PurePosixPath
 
 from conftest import make_stack
 
-from ci.affected import affected, buildable, dedupe_by_repository, image_names
+from ci.affected import affected, buildable, dedupe_by_repository, image_names, matches_any
 from ci.stackgraph import Build, Service
 
 WARDEN = Service("warden", "ghcr.io/ns/warden:1.4.0", Build(
@@ -54,6 +54,14 @@ def test_everything_changed_affects_every_service():
 def test_shared_dockerfile_fans_out_to_all_consumers():
     # The headline requirement: one changed file → multiple services.
     assert names(affected(ALL, paths("images/devbox/Dockerfile"))) == ["claudecodeui", "code-server"]
+
+
+def test_matches_any_is_true_when_only_a_later_glob_matches():
+    assert matches_any(paths("docs/index.md"), [".github/**", "docs/*.md"])
+
+
+def test_matches_any_with_no_globs_matches_nothing():
+    assert not matches_any(paths("docs/index.md"), [])
 
 
 def test_dedupe_collapses_services_building_the_same_image():
