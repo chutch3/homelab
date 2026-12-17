@@ -65,6 +65,7 @@ class Service:
     name: str
     image: str
     build: Build | None
+    healthcheck: bool
 
     @property
     def image_repository(self) -> str:
@@ -90,7 +91,7 @@ class Stack:
     path: Path
     text: str
     requires: tuple[str, ...]
-    services: tuple[Service, ...] = ()
+    services: tuple[Service, ...]
 
     @property
     def inferred(self) -> set[str]:
@@ -102,12 +103,7 @@ class Stack:
     @property
     def has_healthcheck(self) -> bool:
         """Whether *any* service declares one — enough for convergence to mean something."""
-        document = yaml.safe_load(self.text) or {}
-        services = document.get("services") or {}
-        return any(
-            isinstance(spec, dict) and "healthcheck" in spec
-            for spec in services.values()
-        )
+        return any(service.healthcheck for service in self.services)
 
     @property
     def undeclared(self) -> set[str]:
@@ -196,7 +192,9 @@ class StackTree:
             build = None
             if "build" in spec:
                 build = self._build(f"{name}: {service}", path, spec)
-            services.append(Service(service, spec.get("image", ""), build))
+            services.append(
+                Service(service, spec.get("image", ""), build, healthcheck="healthcheck" in spec)
+            )
         return tuple(services)
 
     def _build(self, where: str, path: Path, spec: dict[str, Any]) -> Build:

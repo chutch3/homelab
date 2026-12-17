@@ -150,7 +150,7 @@ def make_stack(
     return Stack(name, ROOT / "stacks/apps" / name / "docker-compose.yml", text, requires, services)
 
 
-def make_service(name: str) -> Service:
+def make_service(name: str, healthcheck: bool = False) -> Service:
     """A service built from its own stack's directory, as `StackTree` would read it."""
     stack_dir = f"stacks/apps/{name}"
     return Service(
@@ -163,7 +163,13 @@ def make_service(name: str) -> Service:
             compose_file=f"{stack_dir}/docker-compose.yml",
             stack_dir=stack_dir,
         ),
+        healthcheck,
     )
+
+
+def pulled(name: str = "a", healthcheck: bool = False) -> Service:
+    """A service whose image is pulled, not built here."""
+    return Service(name, "alpine", None, healthcheck)
 
 
 def write_file(root: Path, path: str, text: str = "") -> None:

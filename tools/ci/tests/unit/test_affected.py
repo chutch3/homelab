@@ -11,19 +11,19 @@ from ci.stackgraph import Build, Service
 WARDEN = Service("warden", "ghcr.io/ns/warden:1.4.0", Build(
     "stacks/apps/warden", None, ("stacks/apps/warden/**",),
     "stacks/apps/warden/docker-compose.yml", "stacks/apps/warden",
-))
+), False)
 FIBER = Service("fiber", "ghcr.io/ns/fiber:0.9.0", Build(
     "stacks/apps/fiber", None, ("stacks/apps/fiber/**",),
     "stacks/apps/fiber/docker-compose.yml", "stacks/apps/fiber",
-))
+), False)
 CODE = Service("code-server", "ghcr.io/ns/homelab-devbox:1.2.0", Build(
     "images/devbox", None, ("stacks/apps/code-server/**", "images/devbox/**"),
     "stacks/apps/code-server/docker-compose.yml", "stacks/apps/code-server",
-))
+), False)
 CLAUDE = Service("claudecodeui", "ghcr.io/ns/homelab-devbox:1.2.0", Build(
     "images/devbox", None, ("stacks/apps/claudecodeui/**", "images/devbox/**"),
     "stacks/apps/claudecodeui/docker-compose.yml", "stacks/apps/claudecodeui",
-))
+), False)
 
 
 ALL = [(s, s.build) for s in (WARDEN, FIBER, CODE, CLAUDE)]
@@ -31,7 +31,7 @@ ALL = [(s, s.build) for s in (WARDEN, FIBER, CODE, CLAUDE)]
 
 
 def test_buildable_pairs_each_service_this_repo_builds_with_its_build_in_stack_order():
-    redis = Service("redis", "redis:7", None)
+    redis = Service("redis", "redis:7", None, False)
     stacks = {
         "warden": make_stack("warden", services=(WARDEN, redis)),
         "fiber": make_stack("fiber", services=(FIBER,)),
@@ -152,4 +152,4 @@ def names(pairs: list[tuple[Service, Build]]) -> list[str]:
 
 def image(ref: str) -> Service:
     """A service pulled from ``ref``, for asserting how the ref is read."""
-    return Service("x", ref, None)
+    return Service("x", ref, None, False)

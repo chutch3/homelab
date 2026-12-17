@@ -150,7 +150,7 @@ class TestStack:
     """`Stack` — what a compose file gives away about its own dependencies."""
 
     def _stack(self, name: str, text: str, requires: tuple[str, ...] = ()) -> Stack:
-        return Stack(name, ROOT / name / "docker-compose.yml", text, requires)
+        return Stack(name, ROOT / name / "docker-compose.yml", text, requires, ())
 
     def test_a_traefik_router_implies_the_reverse_proxy(self):
         assert make_stack("paperless", TRAEFIK_LABEL).inferred == {"reverse-proxy"}
@@ -252,23 +252,36 @@ class TestStackTree:
                 watch=("stacks/apps/warden/**",),
                 compose_file="stacks/apps/warden/docker-compose.yml",
                 stack_dir="stacks/apps/warden",
-            )),
+            ), healthcheck=False),
         )
 
-    def test_reads_an_explicit_watch_a_parent_context_and_a_pulled_service(
-        self, subject, filesystem
-    ):
+    def test_reads_an_explicit_watch_and_a_context_outside_the_stack(self, subject, filesystem):
         self._seed(filesystem, **{"code-server": (
             "services:\n  code-server:\n    image: ghcr.io/ns/homelab-devbox:1.2.0\n"
             "    build:\n      context: ../../../images/devbox\n"
             "    x-homelab:\n      watch: [stacks/apps/code-server/**, images/devbox/**]\n"
-            "  sidecar:\n    image: redis:7\n"
         )})
-        code_server, sidecar = subject.stacks()["code-server"].services
-        assert code_server.build is not None
-        assert code_server.build.context == "images/devbox"
-        assert code_server.build.watch == ("stacks/apps/code-server/**", "images/devbox/**")
-        assert sidecar == Service("sidecar", "redis:7", None)
+        (code_server,) = subject.stacks()["code-server"].services
+        assert code_server.build == Build(
+            context="images/devbox",
+            dockerfile=None,
+            watch=("stacks/apps/code-server/**", "images/devbox/**"),
+            compose_file="stacks/apps/code-server/docker-compose.yml",
+            stack_dir="stacks/apps/code-server",
+        )
+
+    def test_reads_a_pulled_service_and_whether_each_declares_a_healthcheck(
+        self, subject, filesystem
+    ):
+        self._seed(filesystem, paperless=(
+            "services:\n  redis:\n    image: redis:7\n"
+            "    healthcheck:\n      test: [CMD, redis-cli, ping]\n"
+            "  tika:\n    image: apache/tika\n"
+        ))
+        assert subject.stacks()["paperless"].services == (
+            Service("redis", "redis:7", None, healthcheck=True),
+            Service("tika", "apache/tika", None, healthcheck=False),
+        )
 
     def test_reads_a_build_given_as_just_its_context(self, subject, filesystem):
         self._seed(filesystem, warden="services:\n  warden:\n    image: w\n    build: app\n")
