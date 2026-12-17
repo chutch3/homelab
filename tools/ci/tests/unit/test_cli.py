@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Generator
+from dataclasses import replace
 from pathlib import PurePosixPath
 from unittest.mock import Mock, call, patch
 
@@ -13,7 +14,6 @@ from dependency_injector import providers
 from conftest import make_service, make_stack
 from factories import ProjectFactory, SuiteFactory
 
-from ci.affected import UnitCatalog
 from ci.apptests import SuiteRunner
 from ci.cli import (
     main,
@@ -30,12 +30,6 @@ from ci.testing.inventory import Inventory
 WARDEN_AND_FIBER = {
     name: make_stack(name, services=(make_service(name),)) for name in ("warden", "fiber")
 }
-
-@pytest.fixture
-def mock_catalog() -> Mock:
-    mock = Mock(spec=UnitCatalog)
-    return mock
-
 
 @pytest.fixture
 def mock_suite_runner() -> Mock:
@@ -85,7 +79,6 @@ def fake_ratchet() -> frozenset[str]:
 @pytest.fixture
 def subject_with_args(
     container,
-    mock_catalog,
     mock_suite_runner,
     mock_registry_gc,
     mock_idepotence_check,
@@ -98,7 +91,6 @@ def subject_with_args(
     original_argv = sys.argv.copy()
 
     with container.override_providers(
-        catalog=mock_catalog,
         suite_runner=mock_suite_runner,
         registry_gc=mock_registry_gc,
         idempotence=mock_idepotence_check,
@@ -286,7 +278,7 @@ def test_test_command_list_prints_the_selected_projects_instead_of_running_them(
     subject_with_args, mock_inventory, mock_suite_runner, capsys
 ):
     mock_inventory.projects.return_value = [
-        ProjectFactory.build(path=PurePosixPath("stacks/apps/fiber/app")),
+        replace(WARDEN_APP, path=PurePosixPath("stacks/apps/fiber/app")),
         WARDEN_APP,
     ]
 
@@ -348,23 +340,34 @@ def test_test_command_propagates_the_error(subject_with_args, mock_inventory):
         subject_with_args(["ci", "test", "stacks/apps/warden/app"])
 
 
-def test_images_command_prints_all_image_names(
-    subject_with_args, container, mock_catalog, capsys
+def test_images_command_prints_each_image_the_tree_builds(
+    subject_with_args, container, mock_stack_tree, capsys
 ):
-    mock_catalog.image_names.return_value = ["image1", "image2", "image3"]
+    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
 
     result = subject_with_args(["ci", "images"])
+
     assert result == 0
-    assert capsys.readouterr().out == "image1\nimage2\nimage3\n"
+    assert capsys.readouterr().out == "fiber\nwarden\n"
     assert is_container_setup(container, os.path.abspath("."))
-    mock_catalog.image_names.assert_called_once()
 
 
-def test_images_command_propagates_the_error(subject_with_args, mock_catalog):
-    mock_catalog.image_names.side_effect = RuntimeError("Test error")
+def test_images_command_reports_a_tree_it_cannot_read_and_exits_1(
+    subject_with_args, mock_stack_tree, capsys, caplog
+):
+    mock_stack_tree.stacks.side_effect = UnresolvedGraph("broken: compose file is not valid YAML")
+
+    result = subject_with_args(["ci", "images"])
+
+    assert result == 1
+    assert caplog.messages == ["✗ broken: compose file is not valid YAML"]
+    assert capsys.readouterr().out == ""
+
+
+def test_images_command_propagates_the_error(subject_with_args, mock_stack_tree):
+    mock_stack_tree.stacks.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "images"])
-    mock_catalog.image_names.assert_called_once()
 
 
 def test_gc_command_invokes_registry_gc(subject_with_args, container, mock_registry_gc):

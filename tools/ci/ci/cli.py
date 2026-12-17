@@ -11,10 +11,10 @@ from pathlib import PurePosixPath
 from dependency_injector.wiring import Provide, inject
 
 from ci.affected import (
-    UnitCatalog,
     affected,
     buildable,
     dedupe_by_repository,
+    image_names,
     matches_any,
     matrix_entry,
 )
@@ -104,9 +104,14 @@ def _cmd_test(
 @inject
 def _cmd_images(
     args: argparse.Namespace,
-    catalog: UnitCatalog = Provide[Container.catalog],
+    tree: StackTree = Provide[Container.stack_tree],
 ) -> int:
-    for image in catalog.image_names():
+    try:
+        stacks = tree.stacks()
+    except UnresolvedGraph as error:
+        log.error("✗ %s", error)
+        return 1
+    for image in image_names(buildable(stacks)):
         print(image)
     return 0
 
