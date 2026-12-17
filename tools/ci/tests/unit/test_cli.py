@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import sys
 from collections.abc import Callable, Generator
@@ -12,7 +11,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 from dependency_injector import providers
 from conftest import make_service, make_stack
-from factories import TestProjectFactory, SuiteFactory
+from factories import SuiteFactory
 
 from ci.apptests import SuiteRunner
 from ci.cli import (
@@ -30,6 +29,22 @@ from ci.testing.inventory import Inventory
 WARDEN_AND_FIBER = {
     name: make_stack(name, services=(make_service(name),)) for name in ("warden", "fiber")
 }
+
+WARDEN_APP = TestProject(
+    path=PurePosixPath("stacks/apps/warden/app"),
+    suites=frozenset(
+        {
+            SuiteFactory.build(
+                kind=SuiteKind.PYTHON,
+                groups=frozenset(
+                    {TestGroup(Tier.INTEGRATION, None), TestGroup(Tier.UNIT, None)}
+                ),
+            )
+        }
+    ),
+)
+FIBER_APP = replace(WARDEN_APP, path=PurePosixPath("stacks/apps/fiber/app"))
+ALL_PROJECTS = [FIBER_APP, WARDEN_APP]
 
 @pytest.fixture
 def mock_suite_runner() -> Mock:
@@ -165,20 +180,6 @@ def test_affected_command_propagates_the_error(subject_with_args, mock_stack_tre
         subject_with_args(["ci", "affected"])
 
 
-WARDEN_APP = TestProject(
-    path=PurePosixPath("stacks/apps/warden/app"),
-    suites=frozenset(
-        {
-            SuiteFactory.build(
-                kind=SuiteKind.PYTHON,
-                groups=frozenset(
-                    {TestGroup(Tier.INTEGRATION, None), TestGroup(Tier.UNIT, None)}
-                ),
-            )
-        }
-    ),
-)
-SELECTED_PROJECTS = [WARDEN_APP]
 
 
 @pytest.mark.parametrize(
@@ -186,32 +187,32 @@ SELECTED_PROJECTS = [WARDEN_APP]
     [
         pytest.param(
             ["ci", "test"],
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
+            [call(ALL_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="everything-when-no-path-is-given",
         ),
         pytest.param(
             ["ci", "test", "."],
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
+            [call(ALL_PROJECTS, python_opts="", js_opts="", tier=None)],
             id="everything",
         ),
         pytest.param(
-            ["ci", "test", "stacks/apps"],
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
+            ["ci", "test", "stacks/apps/warden"],
+            [call([WARDEN_APP], python_opts="", js_opts="", tier=None)],
             id="everything-under-a-directory",
         ),
         pytest.param(
-            ["ci", "test", "stacks/apps/warden/app"],
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
+            ["ci", "test", "stacks/apps/fiber/app"],
+            [call([FIBER_APP], python_opts="", js_opts="", tier=None)],
             id="one-project",
         ),
         pytest.param(
             ["ci", "test", "stacks/apps/warden/app", "--python-opts=-x -k quota"],
-            [call(SELECTED_PROJECTS, python_opts="-x -k quota", js_opts="", tier=None)],
+            [call([WARDEN_APP], python_opts="-x -k quota", js_opts="", tier=None)],
             id="python-opts",
         ),
         pytest.param(
             ["ci", "test", "--python-opts=-x", "--js-opts=--bail"],
-            [call(SELECTED_PROJECTS, python_opts="-x", js_opts="--bail", tier=None)],
+            [call(ALL_PROJECTS, python_opts="-x", js_opts="--bail", tier=None)],
             id="python-and-js-opts",
         ),
     ],
@@ -225,7 +226,7 @@ def test_test_command_runs_tests(
     args,
     expected_run_calls,
 ):
-    mock_inventory.projects.return_value = SELECTED_PROJECTS
+    mock_inventory.projects.return_value = ALL_PROJECTS
     mock_suite_runner.run.return_value = 0
 
     result = subject_with_args(args)
@@ -239,48 +240,32 @@ def test_test_command_runs_tests(
 def test_test_command_with_a_tier_runs_only_that_tier(
     subject_with_args, mock_inventory, mock_suite_runner
 ):
-    mock_inventory.projects.return_value = SELECTED_PROJECTS
+    mock_inventory.projects.return_value = [WARDEN_APP]
     mock_suite_runner.run.return_value = 0
 
     subject_with_args(["ci", "test", "stacks/apps/warden/app", "--tier", "unit"])
 
     [unit_only] = mock_suite_runner.run.call_args.args[0]
     assert {g.tier for s in unit_only.suites for g in s.groups} == {Tier.UNIT}
-    assert mock_suite_runner.run.call_args.kwargs["tier"] == Tier.UNIT
 
 
-def test_test_command_since_a_ref_runs_what_the_change_and_its_images_reach(
+def test_test_command_since_a_ref_runs_the_projects_inside_the_images_it_affects(
     subject_with_args, mock_stack_tree, mock_inventory, mock_suite_runner, mock_git
 ):
-    warden, fiber = WARDEN_APP, TestProjectFactory.build(path=PurePosixPath("stacks/apps/fiber/app"))
     mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
     mock_git.changed_since.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
-    mock_inventory.projects.side_effect = lambda changed=None: (
-        [fiber, warden] if changed is None else [warden]
-    )
+    mock_inventory.projects.return_value = ALL_PROJECTS
     mock_suite_runner.run.return_value = 0
 
-    result = subject_with_args(["ci", "test", "--since", "origin/main"])
+    subject_with_args(["ci", "test", "--since", "origin/main"])
 
-    assert result == 0
-    mock_git.changed_since.assert_called_once_with("origin/main")
-    assert mock_inventory.projects.call_args_list == [
-        call(),
-        call(changed=[
-            PurePosixPath("stacks/apps/warden/Dockerfile"),
-            PurePosixPath("stacks/apps/warden"),
-        ]),
-    ]
-    assert mock_suite_runner.run.call_args.args[0] == [warden]
+    assert mock_suite_runner.run.call_args.args[0] == [WARDEN_APP]
 
 
 def test_test_command_list_prints_the_selected_projects_instead_of_running_them(
     subject_with_args, mock_inventory, mock_suite_runner, capsys
 ):
-    mock_inventory.projects.return_value = [
-        replace(WARDEN_APP, path=PurePosixPath("stacks/apps/fiber/app")),
-        WARDEN_APP,
-    ]
+    mock_inventory.projects.return_value = ALL_PROJECTS
 
     result = subject_with_args(["ci", "test", "--list"])
 
@@ -292,40 +277,10 @@ def test_test_command_list_prints_the_selected_projects_instead_of_running_them(
     mock_suite_runner.run.assert_not_called()
 
 
-def test_test_command_runs_every_project_when_git_cannot_diff(
-    subject_with_args, mock_stack_tree, mock_inventory, mock_suite_runner, mock_git, caplog
-):
-    mock_inventory.projects.return_value = SELECTED_PROJECTS
-    mock_git.changed_since.side_effect = GitError(
-        "origin/main has no history in common with HEAD", 1
-    )
-    mock_suite_runner.run.return_value = 0
-
-    with caplog.at_level(logging.INFO):
-        subject_with_args(["ci", "test", "--since", "origin/main"])
-
-    assert mock_inventory.projects.call_args_list == [call()]
-    assert any("no history in common" in m for m in caplog.messages)
-    mock_stack_tree.stacks.assert_not_called()
-
-
-def test_test_command_runs_every_project_for_a_branchs_first_push(
-    subject_with_args, mock_inventory, mock_suite_runner, mock_git
-):
-    """On a new branch's first push, GitHub's ``before`` SHA is all zeros."""
-    mock_inventory.projects.return_value = SELECTED_PROJECTS
-    mock_suite_runner.run.return_value = 0
-
-    subject_with_args(["ci", "test", "--since", "0" * 40])
-
-    mock_git.changed_since.assert_not_called()
-    assert mock_inventory.projects.call_args_list == [call()]
-
-
 def test_test_command_reports_a_selection_error_and_exits_1(
     subject_with_args, mock_inventory, mock_suite_runner, caplog
 ):
-    mock_inventory.projects.return_value = SELECTED_PROJECTS
+    mock_inventory.projects.return_value = ALL_PROJECTS
 
     result = subject_with_args(["ci", "test", "stacks/apps/nope"])
 

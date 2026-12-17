@@ -28,6 +28,13 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def test_affected_without_a_ref_selects_every_image(repo):
+    result = run_ci(repo, "affected")
+
+    assert result.returncode == 0, result.stderr
+    assert services(result) == ["app", "other"]
+
+
 def test_affected_since_a_ref_selects_only_the_image_whose_files_changed(repo):
     write_file(repo, "stacks/apps/app/main.py", "print()\n")
 
@@ -55,6 +62,16 @@ def test_affected_matches_watch_globs_by_directory(repo, changed, expected):
 
     assert result.returncode == 0, result.stderr
     assert services(result) == expected
+
+
+def test_affected_fails_naming_a_stack_whose_compose_file_is_broken(repo):
+    write_file(repo, "stacks/apps/broken/docker-compose.yml", "services: [unclosed\n")
+
+    result = run_ci(repo, "affected")
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("✗ broken: ")
+    assert "Traceback" not in result.stderr
 
 
 def test_affected_builds_every_image_when_a_change_matches_all_if_changed(repo):

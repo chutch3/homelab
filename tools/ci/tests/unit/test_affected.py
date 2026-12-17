@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
+import pytest
 from conftest import make_stack
 
-from ci.affected import affected, buildable, dedupe_by_repository, image_names, matches_any
+from ci.affected import affected, buildable, dedupe_by_repository, image_names, matches_any, reach
 from ci.stackgraph import Build, Service
 
 WARDEN = Service("warden", "ghcr.io/ns/warden:1.4.0", Build(
@@ -23,16 +24,19 @@ CLAUDE = Service("claudecodeui", "ghcr.io/ns/homelab-devbox:1.2.0", Build(
     "images/devbox", None, ("stacks/apps/claudecodeui/**", "images/devbox/**"),
     "stacks/apps/claudecodeui/docker-compose.yml", "stacks/apps/claudecodeui",
 ))
-ALL = [WARDEN, FIBER, CODE, CLAUDE]
 
 
-def test_buildable_keeps_only_services_this_repo_builds_in_stack_order():
+ALL = [(s, s.build) for s in (WARDEN, FIBER, CODE, CLAUDE)]
+
+
+
+def test_buildable_pairs_each_service_this_repo_builds_with_its_build_in_stack_order():
     redis = Service("redis", "redis:7", None)
     stacks = {
         "warden": make_stack("warden", services=(WARDEN, redis)),
         "fiber": make_stack("fiber", services=(FIBER,)),
     }
-    assert buildable(stacks) == [WARDEN, FIBER]
+    assert buildable(stacks) == built(WARDEN, FIBER)
 
 
 def test_change_in_one_app_affects_only_that_app():
@@ -56,6 +60,36 @@ def test_shared_dockerfile_fans_out_to_all_consumers():
     assert names(affected(ALL, paths("images/devbox/Dockerfile"))) == ["claudecodeui", "code-server"]
 
 
+def test_reach_adds_the_build_context_of_each_image_a_change_affects():
+    changed = paths("stacks/apps/warden/Dockerfile", "README.md")
+    assert reach(ALL, changed) == [*changed, PurePosixPath("stacks/apps/warden")]
+
+
+def test_reach_of_everything_is_everything():
+    assert reach(ALL, None) is None
+
+
+@pytest.mark.parametrize(
+    "path, glob, expected",
+    [
+        ("lib/run.sh", "lib/*.sh", True),
+        ("lib/vendor/run.sh", "lib/*.sh", False),
+        ("shared/deep/er/config.toml", "shared/**/config.toml", True),
+        ("shared/config.toml", "shared/**/config.toml", True),
+        ("stacks/apps/warden-other/x", "stacks/apps/warden/**", False),
+    ],
+    ids=[
+        "star-in-its-directory",
+        "star-does-not-cross-a-slash",
+        "double-star-spans-directories",
+        "double-star-spans-none",
+        "subtree-is-not-a-prefix",
+    ],
+)
+def test_matches_any_matches_globs_by_directory(path, glob, expected):
+    assert matches_any(paths(path), [glob]) is expected
+
+
 def test_matches_any_is_true_when_only_a_later_glob_matches():
     assert matches_any(paths("docs/index.md"), [".github/**", "docs/*.md"])
 
@@ -65,18 +99,17 @@ def test_matches_any_with_no_globs_matches_nothing():
 
 
 def test_dedupe_collapses_services_building_the_same_image():
-    deduped = dedupe_by_repository(affected(ALL, paths("images/devbox/Dockerfile")))
-    assert len(deduped) == 1
-    assert deduped[0].image_repository == "ghcr.io/ns/homelab-devbox"
+    ((service, _),) = dedupe_by_repository(affected(ALL, paths("images/devbox/Dockerfile")))
+    assert service.image_repository == "ghcr.io/ns/homelab-devbox"
 
 
 def test_distinct_images_are_not_deduped():
-    assert names(dedupe_by_repository([WARDEN, FIBER])) == ["fiber", "warden"]
+    assert names(dedupe_by_repository(built(WARDEN, FIBER))) == ["fiber", "warden"]
 
 
 def test_image_names_are_deduped_and_sorted():
     # homelab-devbox is built for two services -> one entry.
-    assert image_names([WARDEN, CODE, CLAUDE]) == ["homelab-devbox", "warden"]
+    assert image_names(built(WARDEN, CODE, CLAUDE)) == ["homelab-devbox", "warden"]
 
 
 def test_image_repository_strips_tag_and_digest():
@@ -107,9 +140,14 @@ def paths(*changed: str) -> list[PurePosixPath]:
     return [PurePosixPath(p) for p in changed]
 
 
-def names(services: list[Service]) -> list[str]:
+def built(*services: Service) -> list[tuple[Service, Build]]:
+    """Services this repo builds, paired with their builds as `buildable` hands them out."""
+    return [(s, s.build) for s in services if s.build]
+
+
+def names(pairs: list[tuple[Service, Build]]) -> list[str]:
     """The services' names, sorted."""
-    return sorted(s.name for s in services)
+    return sorted(s.name for s, _ in pairs)
 
 
 def image(ref: str) -> Service:

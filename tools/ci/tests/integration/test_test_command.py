@@ -55,6 +55,16 @@ def test_test_lists_the_projects_inside_an_image_whose_build_a_change_touches(re
     assert projects(result) == ["stacks/apps/app/src"]
 
 
+def test_test_lists_only_changed_projects_under_the_path_it_is_given(repo):
+    write_file(repo, "tools/ci/ci/cli.py", "print()\n")
+    write_file(repo, "stacks/apps/app/src/main.py", "print()\n")
+
+    result = run_ci(repo, "test", "stacks/apps", "--since", "HEAD", "--list")
+
+    assert result.returncode == 0, result.stderr
+    assert projects(result) == ["stacks/apps/app/src"]
+
+
 def test_test_lists_nothing_when_a_change_reaches_no_project(repo):
     write_file(repo, "README.md", "hello\n")
 

@@ -3,11 +3,12 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 
 import pytest
-from factories import TestProjectFactory, SuiteFactory
+from factories import SuiteFactory, TestProjectFactory
 
-from ci.models import SuiteKind, TestGroup, Tier
+from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.filters import (
     SelectionError,
+    by_changes,
     by_path,
     by_tier,
 )
@@ -229,3 +230,62 @@ def test_by_tier_with_e2e_keeps_only_e2e():
             )
         }
     )
+
+
+def test_by_changes_without_changes_keeps_every_project():
+    projects = at("stacks/apps/warden/app", "tools/ci")
+    assert by_changes(projects, None) == projects
+
+
+def test_by_changes_keeps_only_projects_owning_a_changed_file():
+    warden, backend = at("stacks/apps/warden/app", "stacks/apps/disktracker/backend")
+    changed = paths("stacks/apps/warden/app/src/warden/quota.py", "README.md")
+    assert by_changes([warden, backend], changed) == [warden]
+
+
+def test_by_changes_gives_a_file_in_a_nested_project_to_the_innermost_only():
+    """A frontend change shouldn't run the Python service it sits inside."""
+    manager, frontend = at(
+        "stacks/apps/takeout-manager/manager", "stacks/apps/takeout-manager/manager/frontend"
+    )
+    changed = paths("stacks/apps/takeout-manager/manager/frontend/src/App.vue")
+    assert by_changes([manager, frontend], changed) == [frontend]
+
+
+def test_by_changes_keeps_every_project_under_a_changed_directory():
+    manager, frontend, warden = at(
+        "stacks/apps/takeout-manager/manager",
+        "stacks/apps/takeout-manager/manager/frontend",
+        "stacks/apps/warden/app",
+    )
+    changed = paths("stacks/apps/takeout-manager/manager")
+    assert by_changes([manager, frontend, warden], changed) == [manager, frontend]
+
+
+def test_by_changes_with_the_repository_root_changed_keeps_every_project():
+    projects = at("stacks/apps/warden/app", "tools/ci")
+    assert by_changes(projects, paths(".")) == projects
+
+
+def test_by_changes_does_not_count_a_shared_prefix_as_a_directory():
+    assert by_changes(at("a/warden"), paths("a/warden-other/x.py")) == []
+
+
+def test_by_changes_with_nothing_changed_keeps_none():
+    assert by_changes(at("stacks/apps/warden/app"), []) == []
+
+
+def test_by_changes_keeps_project_order_whatever_order_changes_arrive():
+    projects = at("a/app", "b/app", "c/app")
+    changed = paths("c/app/main.py", "a/app/main.py", "b/app/main.py")
+    assert by_changes(projects, changed) == projects
+
+
+def at(*dirs: str) -> list[TestProject]:
+    """A project in each directory, in the order given."""
+    return [TestProjectFactory.build(path=PurePosixPath(d)) for d in dirs]
+
+
+def paths(*changed: str) -> list[PurePosixPath]:
+    """Repo-relative paths."""
+    return [PurePosixPath(p) for p in changed]

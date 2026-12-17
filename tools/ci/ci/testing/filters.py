@@ -1,10 +1,8 @@
-import logging
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import PurePosixPath
 
 from ci.models import TestProject, Tier
-
-log = logging.getLogger(__name__)
 
 DEFAULT_TIERS = frozenset({Tier.UNIT, Tier.INTEGRATION})
 
@@ -33,6 +31,34 @@ def by_path(projects: list[TestProject], path: PurePosixPath | None) -> list[Tes
     if under := [p for p in projects if p.path.is_relative_to(where)]:
         return under
     raise SelectionError(f"no projects at {path}")
+
+
+def by_changes(
+    projects: list[TestProject], changed: Collection[PurePosixPath] | None
+) -> list[TestProject]:
+    """Select the projects a change reaches.
+
+    A changed file belongs to the innermost project containing it, so a change
+    in a nested project doesn't select the project around it. A changed
+    directory, such as an affected image's build context, reaches every
+    project under it.
+
+    Args:
+        projects: The projects to select from.
+        changed: Repo-relative changed paths, or None when everything changed.
+
+    Returns:
+        The reached projects, in their original order.
+    """
+    if changed is None:
+        return projects
+    dirs = {p.path for p in projects}
+    reached: set[PurePosixPath] = set()
+    for path in changed:
+        reached |= {d for d in dirs if d.is_relative_to(path)}
+        if owner := next((d for d in path.parents if d in dirs), None):
+            reached.add(owner)
+    return [p for p in projects if p.path in reached]
 
 
 def by_tier(projects: list[TestProject], tier: Tier | None) -> list[TestProject]:

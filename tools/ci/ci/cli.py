@@ -17,6 +17,7 @@ from ci.affected import (
     image_names,
     matches_any,
     matrix_entry,
+    reach,
 )
 from ci.apptests import SuiteRunner
 from ci.containers import Container
@@ -27,7 +28,7 @@ from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
 from ci.stackgraph import StackTree, UnresolvedGraph
-from ci.testing.filters import SelectionError, by_path, by_tier
+from ci.testing.filters import SelectionError, by_changes, by_path, by_tier
 from ci.testing.inventory import Inventory
 
 log = logging.getLogger(__name__)
@@ -58,8 +59,8 @@ def _cmd_affected(
     tree: StackTree = Provide[Container.stack_tree],
     git: Git = Provide[Container.git],
 ) -> int:
-    services = affected(buildable(tree.stacks()), _changed(args, git))
-    print(json.dumps([matrix_entry(s) for s in dedupe_by_repository(services)]))
+    built = dedupe_by_repository(affected(buildable(tree.stacks()), _changed(args, git)))
+    print(json.dumps([matrix_entry(service, build) for service, build in built]))
     return 0
 
 
@@ -73,23 +74,13 @@ def _cmd_test(
 ) -> int:
     changed = _changed(args, git)
     if changed is not None:
-        # A change inside an image's build context reaches every project under it.
-        changed += [
-            PurePosixPath(s.build.context)
-            for s in affected(buildable(tree.stacks()), changed)
-            if s.build
-        ]
+        changed = reach(buildable(tree.stacks()), changed)
     try:
-        # Checked against every project, so a path with nothing changed under it
-        # selects nothing rather than looking like a typo.
         projects = by_path(inventory.projects(), args.path)
     except SelectionError as error:
         log.error("error: %s", error)
         return 1
-    if changed is not None:
-        reached = inventory.projects(changed=changed)
-        projects = [p for p in projects if p in reached]
-    projects = by_tier(projects, args.tier)
+    projects = by_tier(by_changes(projects, changed), args.tier)
     if args.list:
         print(json.dumps([{"project": str(project.path)} for project in projects]))
         return 0
@@ -106,12 +97,7 @@ def _cmd_images(
     args: argparse.Namespace,
     tree: StackTree = Provide[Container.stack_tree],
 ) -> int:
-    try:
-        stacks = tree.stacks()
-    except UnresolvedGraph as error:
-        log.error("✗ %s", error)
-        return 1
-    for image in image_names(buildable(stacks)):
+    for image in image_names(buildable(tree.stacks())):
         print(image)
     return 0
 
@@ -148,13 +134,9 @@ def _cmd_check_stacks(
     ratchet: frozenset[str] = Provide[Container.ratchet],
     git: Git = Provide[Container.git],
 ) -> int:
-    try:
-        stacks = tree.stacks(include_untracked=False)
-        dockerfiles = [s.build.dockerfile_path for s in buildable(stacks) if s.build]
-        tracked = git.locate(dockerfiles, include_untracked=False)
-    except (UnresolvedGraph, GitError) as error:
-        log.error("✗ %s", error)
-        return 1
+    stacks = tree.stacks(include_untracked=False)
+    dockerfiles = [build.dockerfile_path for _, build in buildable(stacks)]
+    tracked = git.locate(dockerfiles, include_untracked=False)
     return check_stacks(stacks, ratchet, tracked=frozenset(tracked))
 
 
@@ -186,7 +168,7 @@ def build_parser() -> argparse.ArgumentParser:
     aff.set_defaults(func=_cmd_affected)
 
     test = sub.add_parser(
-        "test", parents=[common], help="run app pytest suites by tier"
+        "test", parents=[common], help="run (or --list) the projects' Python and JS test suites"
     )
     test.add_argument(
         "path",
@@ -282,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
     checks = sub.add_parser(
         "check-stacks",
         parents=[common],
-        help="the tree's invariants: declarations and healthchecks",
+        help="the tree's invariants: declarations, healthchecks and Dockerfiles in the commit",
     )
     checks.set_defaults(func=_cmd_check_stacks)
     return parser
@@ -303,7 +285,12 @@ def main(container: Container | None = None) -> int:
     args = build_parser().parse_args()
     initialize_container(container, repo_root=args.repo_root)
     func: Callable[[argparse.Namespace], int] = args.func
-    return func(args)
+    try:
+        return func(args)
+    except (UnresolvedGraph, GitError) as error:
+        # A tree or repository the command cannot read: say why, not a traceback.
+        log.error("✗ %s", error)
+        return 1
 
 
 if __name__ == "__main__":

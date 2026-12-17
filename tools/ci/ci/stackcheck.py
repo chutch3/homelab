@@ -1,10 +1,10 @@
 """The invariants every stack in the tree must hold — the `ci check-stacks` verdict.
 
-Three rules today: the ``x-homelab`` declarations resolve and are complete,
-every stack declares a healthcheck, and the ratchet exempting the stacks that
-predate that rule names only stacks that still need exempting. They share a
-command because they share a question — is this tree deployable — and a tree
-read once answers all three.
+Four rules today: the ``x-homelab`` declarations resolve and are complete,
+every stack declares a healthcheck, the ratchet exempting the stacks that
+predate that rule names only stacks that still need exempting, and every image
+built here has its Dockerfile in the commit. They share a command because they
+share a question — is this tree deployable — and a tree read once answers all four.
 
 Convergence is what makes the second rule matter: the deploy waits for each
 stack to converge before starting the next, and Swarm calls a task ``running``
@@ -23,6 +23,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from fsspec import AbstractFileSystem
+from ci.affected import buildable
 from ci.stackgraph import Stack, UnresolvedGraph, declared_edges, deploy_order, undeclared
 
 log = logging.getLogger(__name__)
@@ -116,10 +117,9 @@ def _report_stale_ratchet(stacks: dict[str, Stack], exempt: frozenset[str]) -> b
 
 def _report_missing_builds(stacks: dict[str, Stack], tracked: Collection[PurePosixPath]) -> bool:
     missing = sorted(
-        (name, service.build.dockerfile_path)
-        for name, stack in stacks.items()
-        for service in stack.services
-        if service.build and PurePosixPath(service.build.dockerfile_path) not in tracked
+        (service.name, build.dockerfile_path)
+        for service, build in buildable(stacks)
+        if PurePosixPath(build.dockerfile_path) not in tracked
     )
     if not missing:
         return False
