@@ -4,7 +4,7 @@ import pytest
 import yaml
 
 
-APP_ROOT = Path(__file__).resolve().parents[3]
+APP_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(scope="module")

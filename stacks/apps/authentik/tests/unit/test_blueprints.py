@@ -8,7 +8,7 @@ import pytest
 from blueprint_yaml import Reference, load_blueprint, resolve_url
 
 
-APP_ROOT = Path(__file__).resolve().parents[3]
+APP_ROOT = Path(__file__).resolve().parents[2]
 BLUEPRINT = load_blueprint((APP_ROOT / "blueprints/forward-auth-applications.yaml").read_text())
 GROUPS = [entry for entry in BLUEPRINT["entries"] if entry["model"] == "authentik_core.group"]
 
