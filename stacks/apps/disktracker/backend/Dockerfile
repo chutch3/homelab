@@ -16,7 +16,7 @@ WORKDIR /app/backend
 # listing_text is a path dependency of the backend (../listing_text), installed editable.
 COPY listing_text /app/listing_text
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --no-install-project
 ENV PATH="/app/backend/.venv/bin:$PATH"
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations

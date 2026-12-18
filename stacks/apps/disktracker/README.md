@@ -20,14 +20,13 @@ Use Python 3.12+, Node 22.12+, and uv. Database tests start PostgreSQL 16 throug
 ```bash
 cd stacks/apps/disktracker/backend
 uv sync --frozen
-uv run playwright install chromium
 ```
 
-In `frontend/`, run `npm ci`. Playwright's test dependencies currently use the backend virtual environment, but full-application tests and their server/browser fixtures live at the application root.
+In `frontend/`, run `npm ci`. The full-application tests are their own project at the application root: from `stacks/apps/disktracker`, `uv sync --frozen` installs the backend with Playwright and Testcontainers, and `uv run playwright install chromium` adds the browser.
 
 Set `DISKTRACKER_DATABASE_URL` to a SQLAlchemy PostgreSQL URL (`postgresql+psycopg://...`) for the development database. Optionally set `DISKTRACKER_TEST_ADMIN_URL` to a Psycopg URL (`postgresql://...`) for a dedicated PostgreSQL instance whose role can create/drop test databases. A non-empty value bypasses Testcontainers entirely; a bad connection fails rather than falling back to Docker. Never point the test admin URL at a production database. Credentials are supplied through environment variables and are not committed.
 
-With the test admin URL unset or blank, each suite's own fixture starts one `postgres:16-alpine` container per pytest session, only when a database test requests it, and stops it afterward. Backend and E2E tests do not share their database fixtures or containers. Both modes create, migrate, and drop a unique database per test; neither migrates nor clears an existing database. Tests that do not request the database fixture need no Docker or PostgreSQL. CI uses this automatic mode; its E2E workflow also installs frontend dependencies and Playwright Chromium.
+With the test admin URL unset or blank, each suite's own fixture starts one `postgres:16-alpine` container per pytest session, only when a database test requests it, and stops it afterward. Backend and E2E tests do not share their database fixtures or containers. Both modes create, migrate, and drop a unique database per test; neither migrates nor clears an existing database. Tests that do not request the database fixture need no Docker or PostgreSQL. CI uses this automatic mode; on a CI runner the E2E fixtures also install Playwright Chromium.
 
 PostgreSQL runs locally per container, one private cluster each. Its data lives on the container's own disk at `${XDG_STATE_HOME:-~/.local/state}/disktracker/postgres`, never on the workspace: the workspace is a cluster filesystem on shared iSCSI storage, where a single write can stall for many seconds (enough to time out browser tests). Credentials are in `stacks/apps/disktracker/.local/env-<hostname>.sh` (mode `0600`); keying them by hostname keeps containers sharing the workspace from reading each other's. `.local/` is ignored and contains only local development state; it is not a deployment configuration.
 
@@ -165,7 +164,7 @@ task test:e2e -- disktracker
 
 `task test` runs backend and frontend unit/integration tests. The separate `task test:e2e` command runs the full-application browser tests. Both use the repository's existing test runner. Unlike the development task, test commands expect the database environment to be loaded by the caller.
 
-The frontend's `test:e2e` script invokes Python tests from the app-level `tests/e2e/` directory using the backend's locked dependencies. It is an entry point for the shared runner; browser tests stay outside both the frontend and backend directories.
+The browser tests in `tests/e2e/` belong to the application root's own project (`pyproject.toml` beside `docker-compose.yml`), so a change anywhere in DiskTracker selects them, and they stay outside both the frontend and backend directories. Their fixtures run `npm ci` in `frontend/` when its packages are missing.
 
 For individual tiers, use `task test:unit -- disktracker` or `task test:integration -- disktracker`. Run suites sequentially to avoid competing for the local database's disk writes.
 
@@ -189,7 +188,7 @@ npm run build
 From the DiskTracker directory:
 
 ```bash
-backend/.venv/bin/python -m pytest -c tests/pytest.ini tests/e2e -q
+uv run pytest -q
 ```
 
 The e2e `application_url` fixture starts FastAPI and Vite on temporary loopback ports. Its `page` fixture opens a fresh Chromium tab with UTC display time and closes it afterward. Real UI actions reach real API routes and PostgreSQL; the lost-response test deliberately discards one successful HTTP response to exercise a retry.

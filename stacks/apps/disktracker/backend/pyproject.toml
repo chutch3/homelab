@@ -12,6 +12,13 @@ dependencies = [
     "croniter>=6,<7",
 ]
 
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
 [dependency-groups]
 dev = [
     "pytest>=8,<10",
@@ -21,9 +28,6 @@ dev = [
     "pytest-cov>=6,<8",
     "testcontainers[postgres]>=4.15,<5",
 ]
-
-[tool.uv]
-package = false
 
 [tool.uv.sources]
 disktracker-listing-text = { path = "../listing_text", editable = true }
