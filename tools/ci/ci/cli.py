@@ -115,26 +115,31 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo-root", default=".", type=os.path.abspath)
 
-    aff = sub.add_parser(
-        "affected", parents=[common], help="print the affected build matrix as JSON"
-    )
-    aff.add_argument(
+    changes = argparse.ArgumentParser(add_help=False)
+    changes.add_argument(
         "--since",
         default=None,
         metavar="REF",
-        help="only images with changes since this git ref; omit for every image",
+        help="only what changed since this git ref (committed since its merge-base with HEAD, "
+        "plus uncommitted and untracked files); omit for everything",
     )
-    aff.add_argument(
+    changes.add_argument(
         "--all-if-changed",
         action="append",
         default=[],
         metavar="GLOB",
-        help="select every image if any changed file matches GLOB (repeatable)",
+        help="treat everything as changed if a changed file matches GLOB (repeatable)",
+    )
+
+    aff = sub.add_parser(
+        "affected", parents=[common, changes], help="print the affected build matrix as JSON"
     )
     aff.set_defaults(func=_cmd_affected)
 
     test = sub.add_parser(
-        "test", parents=[common], help="run (or --list) the projects' Python and JS test suites"
+        "test",
+        parents=[common, changes],
+        help="run (or --list) the projects' Python and JS test suites",
     )
     test.add_argument(
         "path",
@@ -148,14 +153,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--tier", default=None, type=Tier, choices=[t.value for t in Tier]
     )
     test.add_argument(
-        "--since",
-        default=None,
-        metavar="REF",
-        help="only projects with changes since this git ref "
-        "(committed since its merge-base with HEAD, plus uncommitted and untracked files)",
-    )
-
-    test.add_argument(
         "--python-opts",
         default="",
         metavar='"OPTS"',
@@ -166,13 +163,6 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar='"OPTS"',
         help='extra arguments passed to the npm test script, e.g. --js-opts="--bail" (use the = form)',
-    )
-    test.add_argument(
-        "--all-if-changed",
-        action="append",
-        default=[],
-        metavar="GLOB",
-        help="with --since, select every project if any changed file matches GLOB (repeatable)",
     )
     test.add_argument(
         "--list",
