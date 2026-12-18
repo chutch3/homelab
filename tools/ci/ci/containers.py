@@ -40,7 +40,6 @@ class Container(containers.DeclarativeContainer):
     suite_runner = providers.Factory(
         SuiteRunner,
         git=git,
-        catalog=stack_catalog,
         inventory=inventory,
         languages=languages,
         repo_root=config.repo_root,

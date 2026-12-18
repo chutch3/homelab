@@ -36,29 +36,21 @@ def by_path(projects: list[TestProject], path: PurePosixPath | None) -> list[Tes
 def by_changes(
     projects: list[TestProject], changed: Collection[PurePosixPath] | None
 ) -> list[TestProject]:
-    """Select the projects a change reaches.
+    """Select the projects a change is in.
 
-    A changed file belongs to the innermost project containing it, so a change
-    in a nested project doesn't select the project around it. A changed
-    directory, such as an affected image's build context, reaches every
-    project under it.
+    A changed file selects every project whose folder holds it, so a change in
+    a nested project also selects the project around it, but not its siblings.
 
     Args:
         projects: The projects to select from.
-        changed: Repo-relative changed paths, or None when everything changed.
+        changed: Repo-relative changed files, or None when everything changed.
 
     Returns:
-        The reached projects, in their original order.
+        The selected projects, in their original order.
     """
     if changed is None:
         return projects
-    dirs = {p.path for p in projects}
-    reached: set[PurePosixPath] = set()
-    for path in changed:
-        reached |= {d for d in dirs if d.is_relative_to(path)}
-        if owner := next((d for d in path.parents if d in dirs), None):
-            reached.add(owner)
-    return [p for p in projects if p.path in reached]
+    return [p for p in projects if any(f.is_relative_to(p.path) for f in changed)]
 
 
 def by_tier(projects: list[TestProject], tier: Tier | None) -> list[TestProject]:

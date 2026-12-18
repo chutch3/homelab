@@ -244,28 +244,15 @@ def test_by_changes_keeps_only_projects_owning_a_changed_file():
     assert by_changes([warden, backend], changed) == [warden]
 
 
-def test_by_changes_gives_a_file_in_a_nested_project_to_the_innermost_only():
-    """A frontend change shouldn't run the Python service it sits inside."""
-    manager, frontend = at(
-        "stacks/apps/takeout-manager/manager", "stacks/apps/takeout-manager/manager/frontend"
-    )
-    changed = paths("stacks/apps/takeout-manager/manager/frontend/src/App.vue")
-    assert by_changes([manager, frontend], changed) == [frontend]
-
-
-def test_by_changes_keeps_every_project_under_a_changed_directory():
-    manager, frontend, warden = at(
+def test_by_changes_keeps_every_project_whose_folder_holds_a_changed_file():
+    """A frontend change also runs the service it sits inside, but not a sibling."""
+    manager, frontend, worker = at(
         "stacks/apps/takeout-manager/manager",
         "stacks/apps/takeout-manager/manager/frontend",
-        "stacks/apps/warden/app",
+        "stacks/apps/takeout-manager/manager/worker",
     )
-    changed = paths("stacks/apps/takeout-manager/manager")
-    assert by_changes([manager, frontend, warden], changed) == [manager, frontend]
-
-
-def test_by_changes_with_the_repository_root_changed_keeps_every_project():
-    projects = at("stacks/apps/warden/app", "tools/ci")
-    assert by_changes(projects, paths(".")) == projects
+    changed = paths("stacks/apps/takeout-manager/manager/frontend/src/App.vue")
+    assert by_changes([manager, frontend, worker], changed) == [manager, frontend]
 
 
 def test_by_changes_does_not_count_a_shared_prefix_as_a_directory():

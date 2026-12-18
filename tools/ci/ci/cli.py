@@ -10,7 +10,6 @@ from pathlib import PurePosixPath
 
 from dependency_injector.wiring import Provide, inject
 
-from ci.affected import matrix_entry
 from ci.apptests import SuiteRunner
 from ci.containers import Container
 from ci.deploy import DeployPlanner
@@ -19,10 +18,22 @@ from ci.git import Git, GitError
 from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
-from ci.catalog import StackCatalog, UnresolvedGraph, buildable
+from ci.catalog import Build, Service, StackCatalog, UnresolvedGraph, buildable
 from ci.testing.filters import SelectionError
 
 log = logging.getLogger(__name__)
+
+
+def matrix_entry(service: Service, build: Build) -> dict[str, str | None]:
+    """The build-matrix entry the workflow reads for one service."""
+    return {
+        "service": service.name,
+        "image_name": service.image_name,
+        "context": build.context,
+        "dockerfile": build.dockerfile,
+        "compose_file": build.compose_file,
+        "stack_dir": build.stack_dir,
+    }
 
 
 @inject

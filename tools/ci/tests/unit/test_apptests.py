@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from unittest.mock import Mock, create_autospec
 
 import pytest
-from conftest import ROOT, built_here, paths
+from conftest import paths
 from factories import TestProjectFactory, SuiteFactory
 
 from ci.models import Suite, SuiteKind, TestGroup, TestProject, Tier
@@ -66,16 +66,6 @@ class TestSuiteRunner:
 
         memory_git.changed_files.assert_called_once_with("main", [".github/**"])
         assert [p.path for p in selected] == [TOOLS_CI.path]
-
-    def test_select_since_a_ref_reaches_the_projects_inside_an_image_a_change_affects(
-        self, selector, memory_git, filesystem
-    ):
-        filesystem.pipe_file(f"{ROOT}/stacks/apps/warden/docker-compose.yml", built_here("warden").encode())
-        memory_git.changed_files.return_value = paths("stacks/apps/warden/Dockerfile")
-
-        selected = selector.select(None, None, since="main")
-
-        assert [p.path for p in selected] == [WARDEN_APP.path]
 
     def test_select_raises_for_a_path_with_no_projects_even_when_nothing_changed(
         self, selector, memory_git

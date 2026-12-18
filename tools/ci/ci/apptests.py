@@ -5,8 +5,6 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
-from ci.affected import reach
-from ci.catalog import StackCatalog, buildable
 from ci.git import Git
 from ci.models import SuiteKind, TestProject, Tier
 from ci.testing.filters import by_changes, by_path, by_tier
@@ -22,13 +20,11 @@ class SuiteRunner:
     def __init__(
         self,
         git: Git,
-        catalog: StackCatalog,
         inventory: Inventory,
         languages: list[Language],
         repo_root: str | Path = ".",
     ) -> None:
         self._git = git
-        self._catalog = catalog
         self._inventory = inventory
         self._languages = languages
         self._root = str(repo_root)
@@ -47,8 +43,8 @@ class SuiteRunner:
             path: A repo-relative project, or a directory above projects, or
                 None for every project.
             tier: The tier to run, or None for each suite's default run.
-            since: A git ref; only projects a change since it reaches. None for
-                every project.
+            since: A git ref; only projects holding a file changed since it.
+                None for every project.
             all_if_changed: Globs that, if a changed file matches one, select
                 every project.
 
@@ -59,8 +55,6 @@ class SuiteRunner:
             SelectionError: No project is at or under ``path``.
         """
         changed = self._git.changed_files(since, all_if_changed)
-        if changed is not None:
-            changed = reach(buildable(self._catalog.stacks()), changed)
         return by_tier(by_changes(by_path(self._inventory.test_projects(), path), changed), tier)
 
     def run(

@@ -17,14 +17,14 @@ services:
         - "stacks/apps/fiber/**"
 ```
 
-A **test project** is any directory with a `pyproject.toml` or `package.json` and tests. Most sit inside an image's build context; some, such as `tools/ci`, build no image at all.
+A **test project** is any directory with a `pyproject.toml` or `package.json` and tests. Most sit inside an image's build context; some, such as `tools/ci`, build no image at all. Tests that span a stack's projects, such as DiskTracker's browser tests, belong to a project at the stack's root.
 
 ## Change Detection
 
 The `detect` job hands the PR's base commit to `tools/ci` as `--since`, and git works out what changed:
 
 - `ci affected --since BASE` prints the build matrix: every image whose `watch` globs a changed file matches. Matching is many-to-many, so one shared file (e.g. `images/devbox/Dockerfile`) can flag several images; an image built for two services is built once.
-- `ci test --since BASE --list` prints the test matrix: the project each changed file belongs to (the innermost one), plus every project inside the build context of an affected image.
+- `ci test --since BASE --list` prints the test matrix: every project whose folder holds a changed file. A change in a nested project also runs the projects around it (a `backend/` change runs `backend` and the stack-root project), but not its siblings. A change outside every project, such as a Dockerfile or compose file, builds its image without running tests.
 - A changed file matching an `--all-if-changed GLOB` selects **everything** on both commands. The workflow passes `.github/workflows/build.yml` (see [Pipeline Changes Rebuild Everything](#pipeline-changes-rebuild-everything)).
 - No base commit, the null SHA of a branch's first push, or a commit git cannot find also selects everything.
 - If nothing is affected, the matrices are empty and no test or build jobs run.
