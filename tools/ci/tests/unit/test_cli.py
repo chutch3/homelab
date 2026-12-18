@@ -22,7 +22,7 @@ from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
 from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.git import Git, GitError
-from ci.stackgraph import StackTree, UnresolvedGraph
+from ci.catalog import StackCatalog, UnresolvedGraph
 from ci.testing.inventory import Inventory
 
 
@@ -71,8 +71,8 @@ def mock_deploy_planner() -> Mock:
 
 
 @pytest.fixture
-def mock_stack_tree() -> Mock:
-    mock = Mock(spec=StackTree)
+def mock_stack_catalog() -> Mock:
+    mock = Mock(spec=StackCatalog)
     return mock
 
 
@@ -100,7 +100,7 @@ def subject_with_args(
     mock_registry_gc,
     mock_idepotence_check,
     mock_deploy_planner,
-    mock_stack_tree,
+    mock_stack_catalog,
     mock_inventory,
     mock_git,
     fake_ratchet,
@@ -112,7 +112,7 @@ def subject_with_args(
         registry_gc=mock_registry_gc,
         idempotence=mock_idepotence_check,
         planner=mock_deploy_planner,
-        stack_tree=mock_stack_tree,
+        stack_catalog=mock_stack_catalog,
         git=mock_git,
         inventory=mock_inventory,
         ratchet=providers.Object(fake_ratchet),
@@ -130,9 +130,9 @@ def subject_with_args(
 
 
 def test_affected_command_prints_the_images_changed_since_the_ref(
-    subject_with_args, container, mock_stack_tree, mock_git, capsys
+    subject_with_args, container, mock_stack_catalog, mock_git, capsys
 ):
-    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
     mock_git.changed_files.return_value = [PurePosixPath("stacks/apps/warden/app/main.py")]
 
     result = subject_with_args(["ci", "affected", "--since", "HEAD", "--all-if-changed", "x/**"])
@@ -153,9 +153,9 @@ def test_affected_command_prints_the_images_changed_since_the_ref(
 
 
 def test_affected_command_prints_every_image_when_git_says_everything_changed(
-    subject_with_args, mock_stack_tree, mock_git, capsys
+    subject_with_args, mock_stack_catalog, mock_git, capsys
 ):
-    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
     mock_git.changed_files.return_value = None
 
     result = subject_with_args(["ci", "affected", "--since", "gone"])
@@ -164,8 +164,8 @@ def test_affected_command_prints_every_image_when_git_says_everything_changed(
     assert [e["service"] for e in json.loads(capsys.readouterr().out)] == ["warden", "fiber"]
 
 
-def test_affected_command_propagates_the_error(subject_with_args, mock_stack_tree):
-    mock_stack_tree.stacks.side_effect = RuntimeError("Test error")
+def test_affected_command_propagates_the_error(subject_with_args, mock_stack_catalog):
+    mock_stack_catalog.stacks.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "affected"])
 
@@ -239,9 +239,9 @@ def test_test_command_with_a_tier_runs_only_that_tier(
 
 
 def test_test_command_since_a_ref_runs_the_projects_inside_the_images_it_affects(
-    subject_with_args, mock_stack_tree, mock_inventory, mock_suite_runner, mock_git
+    subject_with_args, mock_stack_catalog, mock_inventory, mock_suite_runner, mock_git
 ):
-    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
     mock_git.changed_files.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
     mock_inventory.projects.return_value = ALL_PROJECTS
     mock_suite_runner.run.return_value = 0
@@ -285,9 +285,9 @@ def test_test_command_propagates_the_error(subject_with_args, mock_inventory):
 
 
 def test_images_command_prints_each_image_the_tree_builds(
-    subject_with_args, container, mock_stack_tree, capsys
+    subject_with_args, container, mock_stack_catalog, capsys
 ):
-    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
 
     result = subject_with_args(["ci", "images"])
 
@@ -297,9 +297,9 @@ def test_images_command_prints_each_image_the_tree_builds(
 
 
 def test_images_command_reports_a_tree_it_cannot_read_and_exits_1(
-    subject_with_args, mock_stack_tree, capsys, caplog
+    subject_with_args, mock_stack_catalog, capsys, caplog
 ):
-    mock_stack_tree.stacks.side_effect = UnresolvedGraph("broken: compose file is not valid YAML")
+    mock_stack_catalog.stacks.side_effect = UnresolvedGraph("broken: compose file is not valid YAML")
 
     result = subject_with_args(["ci", "images"])
 
@@ -308,8 +308,8 @@ def test_images_command_reports_a_tree_it_cannot_read_and_exits_1(
     assert capsys.readouterr().out == ""
 
 
-def test_images_command_propagates_the_error(subject_with_args, mock_stack_tree):
-    mock_stack_tree.stacks.side_effect = RuntimeError("Test error")
+def test_images_command_propagates_the_error(subject_with_args, mock_stack_catalog):
+    mock_stack_catalog.stacks.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "images"])
 
@@ -379,11 +379,11 @@ def test_check_stacks_command_should_check_stack_invariants(
     mock_check_stacks,
     subject_with_args,
     container,
-    mock_stack_tree,
+    mock_stack_catalog,
     mock_git,
     fake_ratchet,
 ):
-    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
+    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
     mock_git.locate.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
 
     result = subject_with_args(["ci", "check-stacks"])
@@ -391,7 +391,7 @@ def test_check_stacks_command_should_check_stack_invariants(
 
     assert is_container_setup(container, os.path.abspath("."))
 
-    mock_stack_tree.stacks.assert_called_once_with(include_untracked=False)
+    mock_stack_catalog.stacks.assert_called_once_with(include_untracked=False)
     mock_git.locate.assert_called_once_with(
         ["stacks/apps/warden/Dockerfile", "stacks/apps/fiber/Dockerfile"],
         include_untracked=False,
@@ -407,11 +407,11 @@ def test_check_stacks_command_should_check_stack_invariants(
 def test_check_stacks_command_propagates_the_error(
     mock_check_stacks,
     subject_with_args,
-    mock_stack_tree,
+    mock_stack_catalog,
     mock_git,
     fake_ratchet,
 ):
-    mock_stack_tree.stacks.return_value = {}
+    mock_stack_catalog.stacks.return_value = {}
     mock_git.locate.return_value = []
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "check-stacks"])
@@ -428,9 +428,9 @@ def test_check_stacks_command_propagates_the_error(
 )
 @patch("ci.cli.check_stacks")
 def test_check_stacks_command_reports_a_tree_it_cannot_read_and_exits_1(
-    mock_check_stacks, subject_with_args, mock_stack_tree, caplog, error
+    mock_check_stacks, subject_with_args, mock_stack_catalog, caplog, error
 ):
-    mock_stack_tree.stacks.side_effect = error
+    mock_stack_catalog.stacks.side_effect = error
 
     result = subject_with_args(["ci", "check-stacks"])
 

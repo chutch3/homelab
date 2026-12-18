@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 from conftest import make_stack, paths
 
 from ci.affected import affected, buildable, dedupe_by_repository, image_names, reach
-from ci.stackgraph import Build, Service
+from ci.catalog import Build, Service
 
 WARDEN = Service("warden", "ghcr.io/ns/warden:1.4.0", Build(
     "stacks/apps/warden", None, ("stacks/apps/warden/**",),

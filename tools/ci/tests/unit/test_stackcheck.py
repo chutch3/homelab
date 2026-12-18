@@ -9,7 +9,7 @@ import pytest
 from conftest import ROOT, TRAEFIK_LABEL, make_service, make_stack, pulled
 
 from ci.stackcheck import RATCHET_FILE, check_stacks, load_ratchet, parse_ratchet
-from ci.stackgraph import Stack
+from ci.catalog import Stack
 
 
 def test_check_stacks_passes_stacks_that_resolve_declare_and_report_readiness(caplog):

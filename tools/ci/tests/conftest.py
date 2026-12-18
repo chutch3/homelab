@@ -25,7 +25,7 @@ from ci.adapters import CommandResult
 from ci.containers import Container
 from ci.git import Git
 from ci.ports import CommandRunner
-from ci.stackgraph import Build, Service, Stack
+from ci.catalog import Build, Service, Stack
 
 ROOT = Path("/repo")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -34,6 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 HEALTHY = 'services:\n    a:\n        healthcheck:\n            test: ["CMD", "true"]\n'
 BARE = "services:\n    a:\n        image: alpine\n"
 TRAEFIK_LABEL = 'services:\n    a:\n        deploy:\n            labels: ["traefik.enable=true"]\n'
+DECLARED = "x-homelab:\n    requires: [reverse-proxy]\n" + TRAEFIK_LABEL
 
 
 class FixedClock:
@@ -156,12 +157,12 @@ def make_stack(
     requires: tuple[str, ...] = (),
     services: tuple[Service, ...] = (),
 ) -> Stack:
-    """A parsed stack, as `StackTree` would hand one over."""
+    """A parsed stack, as `StackCatalog` would hand one over."""
     return Stack(name, ROOT / "stacks/apps" / name / "docker-compose.yml", text, requires, services)
 
 
 def make_service(name: str, healthcheck: bool = False) -> Service:
-    """A service built from its own stack's directory, as `StackTree` would read it."""
+    """A service built from its own stack's directory, as `StackCatalog` would read it."""
     stack_dir = f"stacks/apps/{name}"
     return Service(
         name,

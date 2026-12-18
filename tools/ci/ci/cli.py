@@ -26,7 +26,7 @@ from ci.git import Git, GitError
 from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
-from ci.stackgraph import StackTree, UnresolvedGraph
+from ci.catalog import StackCatalog, UnresolvedGraph
 from ci.testing.filters import SelectionError, by_changes, by_path, by_tier
 from ci.testing.inventory import Inventory
 
@@ -36,11 +36,11 @@ log = logging.getLogger(__name__)
 @inject
 def _cmd_affected(
     args: argparse.Namespace,
-    tree: StackTree = Provide[Container.stack_tree],
+    catalog: StackCatalog = Provide[Container.stack_catalog],
     git: Git = Provide[Container.git],
 ) -> int:
     changed = git.changed_files(args.since, args.all_if_changed)
-    built = dedupe_by_repository(affected(buildable(tree.stacks()), changed))
+    built = dedupe_by_repository(affected(buildable(catalog.stacks()), changed))
     print(json.dumps([matrix_entry(service, build) for service, build in built]))
     return 0
 
@@ -48,14 +48,14 @@ def _cmd_affected(
 @inject
 def _cmd_test(
     args: argparse.Namespace,
-    tree: StackTree = Provide[Container.stack_tree],
+    catalog: StackCatalog = Provide[Container.stack_catalog],
     inventory: Inventory = Provide[Container.inventory],
     suite_runner: SuiteRunner = Provide[Container.suite_runner],
     git: Git = Provide[Container.git],
 ) -> int:
     changed = git.changed_files(args.since, args.all_if_changed)
     if changed is not None:
-        changed = reach(buildable(tree.stacks()), changed)
+        changed = reach(buildable(catalog.stacks()), changed)
     try:
         projects = by_path(inventory.projects(), args.path)
     except SelectionError as error:
@@ -76,9 +76,9 @@ def _cmd_test(
 @inject
 def _cmd_images(
     args: argparse.Namespace,
-    tree: StackTree = Provide[Container.stack_tree],
+    catalog: StackCatalog = Provide[Container.stack_catalog],
 ) -> int:
-    for image in image_names(buildable(tree.stacks())):
+    for image in image_names(buildable(catalog.stacks())):
         print(image)
     return 0
 
@@ -111,11 +111,11 @@ def _cmd_plan(
 @inject
 def _cmd_check_stacks(
     args: argparse.Namespace,
-    tree: StackTree = Provide[Container.stack_tree],
+    catalog: StackCatalog = Provide[Container.stack_catalog],
     ratchet: frozenset[str] = Provide[Container.ratchet],
     git: Git = Provide[Container.git],
 ) -> int:
-    stacks = tree.stacks(include_untracked=False)
+    stacks = catalog.stacks(include_untracked=False)
     dockerfiles = [build.dockerfile_path for _, build in buildable(stacks)]
     tracked = git.locate(dockerfiles, include_untracked=False)
     return check_stacks(stacks, ratchet, tracked=frozenset(tracked))

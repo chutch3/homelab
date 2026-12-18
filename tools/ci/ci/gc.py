@@ -18,7 +18,7 @@ from typing import Any
 
 from ci.affected import buildable, image_names
 from ci.ports import Clock, CommandRunner
-from ci.stackgraph import StackTree
+from ci.catalog import StackCatalog
 
 log = logging.getLogger(__name__)
 
@@ -56,11 +56,11 @@ class RegistryGc:
 
     def __init__(
         self,
-        tree: StackTree,
+        catalog: StackCatalog,
         commands: CommandRunner,
         clock: Clock,
     ) -> None:
-        self._tree = tree
+        self._catalog = catalog
         self._commands = commands
         self._clock = clock
 
@@ -71,7 +71,7 @@ class RegistryGc:
         """
         now_ts = self._clock.now_timestamp()
         total = 0
-        for image in image_names(buildable(self._tree.stacks())):
+        for image in image_names(buildable(self._catalog.stacks())):
             versions = self._gh_json(
                 ["--paginate", f"/user/packages/container/{image}/versions"]
             )

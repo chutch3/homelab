@@ -11,7 +11,7 @@ from ci.gc import RegistryGc
 from ci.git import Git
 from ci.idempotence import IdempotenceCheck
 from ci.stackcheck import load_ratchet
-from ci.stackgraph import StackTree
+from ci.catalog import StackCatalog
 from ci.testing.inventory import Inventory
 from ci.testing.language import JsLanguage, PythonLanguage
 
@@ -24,8 +24,8 @@ class Container(containers.DeclarativeContainer):
     clock = providers.Singleton(SystemClock)
 
     git = providers.Singleton(Git, repo_root=config.repo_root)
-    stack_tree = providers.Singleton(
-        StackTree, filesystem=filesystem, git=git, repo_root=config.repo_root
+    stack_catalog = providers.Singleton(
+        StackCatalog, filesystem=filesystem, git=git, repo_root=config.repo_root
     )
 
     python_language = providers.Factory(PythonLanguage, filesystem=filesystem)
@@ -41,7 +41,7 @@ class Container(containers.DeclarativeContainer):
         SuiteRunner, languages=languages, repo_root=config.repo_root
     )
     registry_gc = providers.Factory(
-        RegistryGc, tree=stack_tree, commands=commands, clock=clock
+        RegistryGc, catalog=stack_catalog, commands=commands, clock=clock
     )
     idempotence = providers.Factory(IdempotenceCheck, commands=commands)
 
@@ -49,4 +49,4 @@ class Container(containers.DeclarativeContainer):
         load_ratchet, filesystem=filesystem, repo_root=config.repo_root
     )
     docker = providers.Singleton(Docker, commands=commands)
-    planner = providers.Factory(DeployPlanner, tree=stack_tree, docker=docker)
+    planner = providers.Factory(DeployPlanner, catalog=stack_catalog, docker=docker)

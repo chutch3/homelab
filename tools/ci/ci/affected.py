@@ -4,7 +4,7 @@ from collections.abc import Collection
 from pathlib import PurePosixPath
 
 from ci.git import matches_any
-from ci.stackgraph import Build, Service, Stack
+from ci.catalog import Build, Service, Stack
 
 Built = tuple[Service, Build]
 
