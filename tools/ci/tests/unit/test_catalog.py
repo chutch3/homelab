@@ -4,10 +4,17 @@ from pathlib import PurePosixPath
 from unittest.mock import Mock
 
 import pytest
-from conftest import DECLARED, ROOT
+from conftest import BARE, DECLARED, ROOT, built_here, paths
 from fsspec import AbstractFileSystem
 
 from ci.catalog import Build, Service, StackCatalog, UnresolvedGraph
+
+DEVBOX = (
+    "services:\n  {name}:\n    image: ghcr.io/ns/homelab-devbox:1.2.0\n"
+    "    build:\n      context: ../../../images/devbox\n"
+    "    x-homelab:\n      watch: [stacks/apps/{name}/**, images/devbox/**]\n"
+)
+DEVBOX_PAIR = {name: DEVBOX.format(name=name) for name in ("code-server", "claudecodeui")}
 
 
 class TestStackCatalog:
@@ -145,11 +152,79 @@ class TestStackCatalog:
         assert str(exc.value).startswith("paperless: ")
         assert expected in str(exc.value)
 
+    def test_images_are_every_service_built_here_once_per_repository(self, subject, filesystem):
+        self._seed(filesystem, warden=built_here("warden"), redis=BARE, **DEVBOX_PAIR)
+        assert image_names(subject.images()) == ["homelab-devbox", "warden"]
+
+    def test_images_since_a_ref_are_those_whose_watch_a_change_matches(
+        self, subject, filesystem, memory_git
+    ):
+        self._seed(filesystem, warden=built_here("warden"), fiber=built_here("fiber"))
+        memory_git.changed_files.return_value = paths("stacks/apps/warden/app/main.py")
+
+        images = subject.images(since="main", all_if_changed=[".github/**"])
+
+        memory_git.changed_files.assert_called_once_with("main", [".github/**"])
+        assert image_names(images) == ["warden"]
+
+    def test_images_since_a_ref_build_a_shared_image_once(self, subject, filesystem, memory_git):
+        self._seed(filesystem, warden=built_here("warden"), **DEVBOX_PAIR)
+        memory_git.changed_files.return_value = paths("images/devbox/Dockerfile")
+
+        assert image_names(subject.images(since="main")) == ["homelab-devbox"]
+
+    def test_images_since_a_ref_are_none_when_no_watch_matches(self, subject, filesystem, memory_git):
+        self._seed(filesystem, warden=built_here("warden"))
+        memory_git.changed_files.return_value = paths("README.md")
+
+        assert subject.images(since="main") == []
+
+    def test_images_are_every_image_when_git_says_everything_changed(
+        self, subject, filesystem, memory_git
+    ):
+        self._seed(filesystem, warden=built_here("warden"), fiber=built_here("fiber"))
+        memory_git.changed_files.return_value = None
+
+        assert image_names(subject.images(since="gone")) == ["fiber", "warden"]
+
     def _seed(self, filesystem: AbstractFileSystem, **stacks: str) -> None:
         for rel, text in compose(**stacks).items():
             filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
 
 
+def test_image_repository_strips_tag_and_digest():
+    assert image("ghcr.io/ns/warden:1.4.0").image_repository == "ghcr.io/ns/warden"
+    assert image("ghcr.io/ns/x:1.0@sha256:abc").image_repository == "ghcr.io/ns/x"
+
+
+def test_registry_port_is_not_mistaken_for_a_tag():
+    assert image("registry:5000/ns/x:1.0").image_repository == "registry:5000/ns/x"
+
+
+def test_image_name_is_bare_last_segment():
+    assert image("ghcr.io/ns/warden:1.4.0").image_name == "warden"
+    assert image("ghcr.io/ns/homelab-devbox:1.2.0").image_name == "homelab-devbox"
+    assert image("${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/warden:latest").image_name == "warden"
+
+
+def test_templated_tag_with_default_is_stripped():
+    # The deploy pin is ${IMAGE_TAG:-3.20.0} — its ':-' colon must not be mistaken
+    # for the name:tag separator (which is the first colon after the last '/').
+    templated = image("${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/warden:${IMAGE_TAG:-3.20.0}")
+    assert templated.image_name == "warden"
+    assert templated.image_repository == "${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/warden"
+
+
 def compose(**stacks: str) -> dict[str, str]:
     """Seed a fake tree: stack name -> compose text, all under stacks/apps/."""
     return {f"stacks/apps/{name}/docker-compose.yml": text for name, text in stacks.items()}
+
+
+def image_names(images: list[tuple[Service, Build]]) -> list[str]:
+    """The images' bare names, sorted."""
+    return sorted(service.image_name for service, _ in images)
+
+
+def image(ref: str) -> Service:
+    """A service pulled from ``ref``, for asserting how the ref is read."""
+    return Service("x", ref, None, False)

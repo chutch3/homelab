@@ -23,8 +23,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from fsspec import AbstractFileSystem
-from ci.affected import buildable
-from ci.catalog import Stack, UnresolvedGraph
+from ci.catalog import Stack, UnresolvedGraph, buildable
 from ci.stackgraph import declared_edges, deploy_order, undeclared
 
 log = logging.getLogger(__name__)

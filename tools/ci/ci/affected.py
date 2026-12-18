@@ -1,32 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Collection
 from pathlib import PurePosixPath
 
+from ci.catalog import Build, Built, Service
 from ci.git import matches_any
-from ci.catalog import Build, Service, Stack
-
-Built = tuple[Service, Build]
-
-
-def buildable(stacks: dict[str, Stack]) -> list[Built]:
-    """Every service this repo builds an image for, with its build, in stack order."""
-    return [(s, s.build) for stack in stacks.values() for s in stack.services if s.build]
-
-
-def affected(built: list[Built], changed: Collection[PurePosixPath] | None) -> list[Built]:
-    """The built services whose ``watch`` globs a changed file matches.
-
-    Args:
-        built: The built services to choose from.
-        changed: Repo-relative changed files, or None when everything changed.
-
-    Returns:
-        The affected services, in their original order.
-    """
-    if changed is None:
-        return built
-    return [(s, b) for s, b in built if matches_any(changed, b.watch)]
 
 
 def reach(
@@ -39,20 +16,7 @@ def reach(
     """
     if changed is None:
         return None
-    return [*changed, *(PurePosixPath(b.context) for _, b in affected(built, changed))]
-
-
-def dedupe_by_repository(built: list[Built]) -> list[Built]:
-    """One service per image repository, so an image shared by two services builds once."""
-    seen: dict[str, Built] = {}
-    for service, build in built:
-        seen.setdefault(service.image_repository, (service, build))
-    return list(seen.values())
-
-
-def image_names(built: list[Built]) -> list[str]:
-    """Each image's bare name, once, sorted — what a release promotes and gc prunes."""
-    return sorted({service.image_name for service, _ in built})
+    return [*changed, *(PurePosixPath(b.context) for _, b in built if matches_any(changed, b.watch))]
 
 
 def matrix_entry(service: Service, build: Build) -> dict[str, str | None]:

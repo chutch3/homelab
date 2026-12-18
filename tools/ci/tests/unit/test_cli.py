@@ -22,7 +22,7 @@ from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
 from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.git import Git, GitError
-from ci.catalog import StackCatalog, UnresolvedGraph
+from ci.catalog import Built, Stack, StackCatalog, UnresolvedGraph, buildable
 from ci.testing.inventory import Inventory
 
 
@@ -130,16 +130,15 @@ def subject_with_args(
 
 
 def test_affected_command_prints_the_images_changed_since_the_ref(
-    subject_with_args, container, mock_stack_catalog, mock_git, capsys
+    subject_with_args, container, mock_stack_catalog, capsys
 ):
-    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
-    mock_git.changed_files.return_value = [PurePosixPath("stacks/apps/warden/app/main.py")]
+    mock_stack_catalog.images.return_value = built(WARDEN_AND_FIBER["warden"])
 
     result = subject_with_args(["ci", "affected", "--since", "HEAD", "--all-if-changed", "x/**"])
 
     assert result == 0
     assert is_container_setup(container, os.path.abspath("."))
-    mock_git.changed_files.assert_called_once_with("HEAD", ["x/**"])
+    mock_stack_catalog.images.assert_called_once_with(since="HEAD", all_if_changed=["x/**"])
     assert json.loads(capsys.readouterr().out) == [
         {
             "service": "warden",
@@ -152,20 +151,8 @@ def test_affected_command_prints_the_images_changed_since_the_ref(
     ]
 
 
-def test_affected_command_prints_every_image_when_git_says_everything_changed(
-    subject_with_args, mock_stack_catalog, mock_git, capsys
-):
-    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
-    mock_git.changed_files.return_value = None
-
-    result = subject_with_args(["ci", "affected", "--since", "gone"])
-
-    assert result == 0
-    assert [e["service"] for e in json.loads(capsys.readouterr().out)] == ["warden", "fiber"]
-
-
 def test_affected_command_propagates_the_error(subject_with_args, mock_stack_catalog):
-    mock_stack_catalog.stacks.side_effect = RuntimeError("Test error")
+    mock_stack_catalog.images.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "affected"])
 
@@ -287,7 +274,7 @@ def test_test_command_propagates_the_error(subject_with_args, mock_inventory):
 def test_images_command_prints_each_image_the_tree_builds(
     subject_with_args, container, mock_stack_catalog, capsys
 ):
-    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
+    mock_stack_catalog.images.return_value = built(*WARDEN_AND_FIBER.values())
 
     result = subject_with_args(["ci", "images"])
 
@@ -299,7 +286,7 @@ def test_images_command_prints_each_image_the_tree_builds(
 def test_images_command_reports_a_tree_it_cannot_read_and_exits_1(
     subject_with_args, mock_stack_catalog, capsys, caplog
 ):
-    mock_stack_catalog.stacks.side_effect = UnresolvedGraph("broken: compose file is not valid YAML")
+    mock_stack_catalog.images.side_effect = UnresolvedGraph("broken: compose file is not valid YAML")
 
     result = subject_with_args(["ci", "images"])
 
@@ -309,7 +296,7 @@ def test_images_command_reports_a_tree_it_cannot_read_and_exits_1(
 
 
 def test_images_command_propagates_the_error(subject_with_args, mock_stack_catalog):
-    mock_stack_catalog.stacks.side_effect = RuntimeError("Test error")
+    mock_stack_catalog.images.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "images"])
 
@@ -444,3 +431,8 @@ def is_container_setup(container, expected_repo_root: str):
         container.config.repo_root() == expected_repo_root
         and len(container.wired_to_modules) == 1
     )
+
+
+def built(*stacks: Stack) -> list[Built]:
+    """Each stack's built services with their builds, as `StackCatalog.images` hands them out."""
+    return buildable({stack.name: stack for stack in stacks})

@@ -92,6 +92,7 @@ def memory_git(filesystem: MemoryFileSystem, tracked: set[PurePosixPath]) -> Moc
 
     git = Mock(spec=Git)
     git.locate.side_effect = locate
+    git.changed_files.return_value = None  # no ref: everything counts as changed
     return git
 
 

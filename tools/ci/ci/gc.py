@@ -16,7 +16,6 @@ import re
 from datetime import datetime
 from typing import Any
 
-from ci.affected import buildable, image_names
 from ci.ports import Clock, CommandRunner
 from ci.catalog import StackCatalog
 
@@ -71,7 +70,7 @@ class RegistryGc:
         """
         now_ts = self._clock.now_timestamp()
         total = 0
-        for image in image_names(buildable(self._catalog.stacks())):
+        for image in sorted({service.image_name for service, _ in self._catalog.images()}):
             versions = self._gh_json(
                 ["--paginate", f"/user/packages/container/{image}/versions"]
             )

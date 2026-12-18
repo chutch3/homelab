@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,7 @@ import yaml
 
 from fsspec import AbstractFileSystem
 
-from ci.git import Git
+from ci.git import Git, matches_any
 
 # Stacks live one directory deep in each of these, alongside a docker-compose.yml.
 STACK_ROOTS = ("stacks", "stacks/apps")
@@ -97,6 +98,14 @@ class Stack:
         return self.inferred - set(self.requires)
 
 
+Built = tuple[Service, Build]
+
+
+def buildable(stacks: dict[str, Stack]) -> list[Built]:
+    """Every service this repo builds an image for, with its build, in stack order."""
+    return [(s, s.build) for stack in stacks.values() for s in stack.services if s.build]
+
+
 class StackCatalog:
     """Reads the stacks from their compose files, each parsed once per call."""
 
@@ -152,6 +161,29 @@ class StackCatalog:
                 self._services(name, path, document),
             )
         return stacks
+
+    def images(
+        self, *, since: str | None = None, all_if_changed: Sequence[str] = ()
+    ) -> list[Built]:
+        """The images this repo builds, one service per image repository.
+
+        Args:
+            since: A git ref; only images whose ``watch`` globs a file changed
+                since it matches. None for every image.
+            all_if_changed: Globs that, if a changed file matches one, select
+                every image.
+
+        Returns:
+            Each image's first service in stack order, with its build.
+        """
+        changed = self._git.changed_files(since, all_if_changed)
+        built = buildable(self.stacks())
+        if changed is not None:
+            built = [(s, b) for s, b in built if matches_any(changed, b.watch)]
+        images: dict[str, Built] = {}
+        for service, build in built:
+            images.setdefault(service.image_repository, (service, build))
+        return list(images.values())
 
     def _parsed(self, name: str, compose_text: str) -> dict[str, Any]:
         """The compose file as a mapping."""

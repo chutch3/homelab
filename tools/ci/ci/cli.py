@@ -10,14 +10,7 @@ from pathlib import PurePosixPath
 
 from dependency_injector.wiring import Provide, inject
 
-from ci.affected import (
-    affected,
-    buildable,
-    dedupe_by_repository,
-    image_names,
-    matrix_entry,
-    reach,
-)
+from ci.affected import matrix_entry, reach
 from ci.apptests import SuiteRunner
 from ci.containers import Container
 from ci.deploy import DeployPlanner
@@ -26,7 +19,7 @@ from ci.git import Git, GitError
 from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
-from ci.catalog import StackCatalog, UnresolvedGraph
+from ci.catalog import StackCatalog, UnresolvedGraph, buildable
 from ci.testing.filters import SelectionError, by_changes, by_path, by_tier
 from ci.testing.inventory import Inventory
 
@@ -37,11 +30,9 @@ log = logging.getLogger(__name__)
 def _cmd_affected(
     args: argparse.Namespace,
     catalog: StackCatalog = Provide[Container.stack_catalog],
-    git: Git = Provide[Container.git],
 ) -> int:
-    changed = git.changed_files(args.since, args.all_if_changed)
-    built = dedupe_by_repository(affected(buildable(catalog.stacks()), changed))
-    print(json.dumps([matrix_entry(service, build) for service, build in built]))
+    images = catalog.images(since=args.since, all_if_changed=args.all_if_changed)
+    print(json.dumps([matrix_entry(service, build) for service, build in images]))
     return 0
 
 
@@ -78,8 +69,8 @@ def _cmd_images(
     args: argparse.Namespace,
     catalog: StackCatalog = Provide[Container.stack_catalog],
 ) -> int:
-    for image in image_names(buildable(catalog.stacks())):
-        print(image)
+    for name in sorted({service.image_name for service, _ in catalog.images()}):
+        print(name)
     return 0
 
 
