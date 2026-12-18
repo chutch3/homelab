@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 
 from dependency_injector.wiring import Provide, inject
 
-from ci.affected import matrix_entry, reach
+from ci.affected import matrix_entry
 from ci.apptests import SuiteRunner
 from ci.containers import Container
 from ci.deploy import DeployPlanner
@@ -20,8 +20,7 @@ from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
 from ci.catalog import StackCatalog, UnresolvedGraph, buildable
-from ci.testing.filters import SelectionError, by_changes, by_path, by_tier
-from ci.testing.inventory import Inventory
+from ci.testing.filters import SelectionError
 
 log = logging.getLogger(__name__)
 
@@ -39,20 +38,15 @@ def _cmd_affected(
 @inject
 def _cmd_test(
     args: argparse.Namespace,
-    catalog: StackCatalog = Provide[Container.stack_catalog],
-    inventory: Inventory = Provide[Container.inventory],
     suite_runner: SuiteRunner = Provide[Container.suite_runner],
-    git: Git = Provide[Container.git],
 ) -> int:
-    changed = git.changed_files(args.since, args.all_if_changed)
-    if changed is not None:
-        changed = reach(buildable(catalog.stacks()), changed)
     try:
-        projects = by_path(inventory.projects(), args.path)
+        projects = suite_runner.select(
+            args.path, args.tier, since=args.since, all_if_changed=args.all_if_changed
+        )
     except SelectionError as error:
         log.error("error: %s", error)
         return 1
-    projects = by_tier(by_changes(projects, changed), args.tier)
     if args.list:
         print(json.dumps([{"project": str(project.path)} for project in projects]))
         return 0

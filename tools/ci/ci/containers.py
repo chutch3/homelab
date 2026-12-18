@@ -38,7 +38,12 @@ class Container(containers.DeclarativeContainer):
     )
 
     suite_runner = providers.Factory(
-        SuiteRunner, languages=languages, repo_root=config.repo_root
+        SuiteRunner,
+        git=git,
+        catalog=stack_catalog,
+        inventory=inventory,
+        languages=languages,
+        repo_root=config.repo_root,
     )
     registry_gc = providers.Factory(
         RegistryGc, catalog=stack_catalog, commands=commands, clock=clock

@@ -6,13 +6,23 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
-from unittest.mock import create_autospec
+from unittest.mock import Mock, create_autospec
 
 import pytest
+from conftest import ROOT, built_here, paths
 from factories import TestProjectFactory, SuiteFactory
 
-from ci.models import SuiteKind, TestGroup, Tier
+from ci.models import Suite, SuiteKind, TestGroup, TestProject, Tier
+from ci.testing.filters import SelectionError
+from ci.testing.inventory import Inventory
 from ci.testing.language import PythonLanguage
+
+TIERED = Suite(
+    SuiteKind.PYTHON,
+    frozenset({TestGroup(Tier.UNIT, None), TestGroup(Tier.INTEGRATION, None)}),
+)
+WARDEN_APP = TestProject(PurePosixPath("stacks/apps/warden/app"), frozenset({TIERED}))
+TOOLS_CI = TestProject(PurePosixPath("tools/ci"), frozenset({TIERED}))
 
 
 class TestSuiteRunner:
@@ -31,6 +41,50 @@ class TestSuiteRunner:
         container.config.repo_root.from_value(str(tmp_path))
         with container.override_providers(languages=[mock_python]):
             yield container.suite_runner()
+
+    @pytest.fixture
+    def mock_inventory(self):
+        inventory = Mock(spec=Inventory)
+        inventory.test_projects.return_value = [WARDEN_APP, TOOLS_CI]
+        return inventory
+
+    @pytest.fixture
+    def selector(self, container, memory_git, mock_inventory):
+        with container.override_providers(git=memory_git, inventory=mock_inventory):
+            yield container.suite_runner()
+
+    def test_select_without_a_ref_narrows_every_project_to_the_path_and_tier(self, selector):
+        [warden] = selector.select(PurePosixPath("stacks/apps"), Tier.UNIT)
+
+        assert warden.path == WARDEN_APP.path
+        assert {g.tier for s in warden.suites for g in s.groups} == {Tier.UNIT}
+
+    def test_select_since_a_ref_keeps_the_projects_a_change_edits(self, selector, memory_git):
+        memory_git.changed_files.return_value = paths("tools/ci/ci/cli.py")
+
+        selected = selector.select(None, None, since="main", all_if_changed=[".github/**"])
+
+        memory_git.changed_files.assert_called_once_with("main", [".github/**"])
+        assert [p.path for p in selected] == [TOOLS_CI.path]
+
+    def test_select_since_a_ref_reaches_the_projects_inside_an_image_a_change_affects(
+        self, selector, memory_git, filesystem
+    ):
+        filesystem.pipe_file(f"{ROOT}/stacks/apps/warden/docker-compose.yml", built_here("warden").encode())
+        memory_git.changed_files.return_value = paths("stacks/apps/warden/Dockerfile")
+
+        selected = selector.select(None, None, since="main")
+
+        assert [p.path for p in selected] == [WARDEN_APP.path]
+
+    def test_select_raises_for_a_path_with_no_projects_even_when_nothing_changed(
+        self, selector, memory_git
+    ):
+        memory_git.changed_files.return_value = []
+
+        assert selector.select(PurePosixPath("tools/ci"), None, since="main") == []
+        with pytest.raises(SelectionError, match="no projects at nowhere"):
+            selector.select(PurePosixPath("nowhere"), None, since="main")
 
     def test_run_announces_and_runs_each_suites_commands_in_its_project_dir(
         self, subject, mock_python, tmp_path, caplog

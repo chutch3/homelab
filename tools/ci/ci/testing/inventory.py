@@ -11,7 +11,7 @@ class Inventory:
         self._languages = languages
         self._root = Path(repo_root)
 
-    def projects(self) -> list[TestProject]:
+    def test_projects(self) -> list[TestProject]:
         """Discover every test project in the repository.
 
         Returns:

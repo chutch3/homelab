@@ -51,7 +51,7 @@ class TestInventory:
             kind=SuiteKind.JS, groups=frozenset({TestGroup(None, None)})
         )
 
-        projects = subject.projects()
+        projects = subject.test_projects()
 
         assert projects == [
             TestProject(
@@ -80,7 +80,7 @@ class TestInventory:
             kind=SuiteKind.JS, groups=frozenset({TestGroup(None, None)})
         )
 
-        projects = subject.projects()
+        projects = subject.test_projects()
 
         assert projects == [
             TestProject(
@@ -99,7 +99,7 @@ class TestInventory:
             kind=SuiteKind.PYTHON, groups=frozenset({TestGroup(Tier.UNIT, None)})
         )
 
-        projects = subject.projects()
+        projects = subject.test_projects()
 
         assert [project.path for project in projects] == [
             PurePosixPath("stacks/apps/beholder/app"),
