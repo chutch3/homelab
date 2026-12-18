@@ -15,7 +15,6 @@ from ci.affected import (
     buildable,
     dedupe_by_repository,
     image_names,
-    matches_any,
     matrix_entry,
     reach,
 )
@@ -34,32 +33,14 @@ from ci.testing.inventory import Inventory
 log = logging.getLogger(__name__)
 
 
-def _changed(args: argparse.Namespace, git: Git) -> list[PurePosixPath] | None:
-    """The files changed since ``--since``, or None to treat everything as changed.
-
-    None when there is no ref to compare against: no ``--since``, the null SHA
-    of a branch's first push, or a ref git cannot diff against. Also None when a
-    changed file matches an ``--all-if-changed`` glob.
-    """
-    if args.since is None or set(args.since) == {"0"}:
-        return None
-    try:
-        changed = git.changed_since(args.since)
-    except GitError as error:
-        log.info("%s; treating everything as changed", error)
-        return None
-    if matches_any(changed, args.all_if_changed):
-        return None
-    return changed
-
-
 @inject
 def _cmd_affected(
     args: argparse.Namespace,
     tree: StackTree = Provide[Container.stack_tree],
     git: Git = Provide[Container.git],
 ) -> int:
-    built = dedupe_by_repository(affected(buildable(tree.stacks()), _changed(args, git)))
+    changed = git.changed_files(args.since, args.all_if_changed)
+    built = dedupe_by_repository(affected(buildable(tree.stacks()), changed))
     print(json.dumps([matrix_entry(service, build) for service, build in built]))
     return 0
 
@@ -72,7 +53,7 @@ def _cmd_test(
     suite_runner: SuiteRunner = Provide[Container.suite_runner],
     git: Git = Provide[Container.git],
 ) -> int:
-    changed = _changed(args, git)
+    changed = git.changed_files(args.since, args.all_if_changed)
     if changed is not None:
         changed = reach(buildable(tree.stacks()), changed)
     try:

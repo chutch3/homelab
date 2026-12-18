@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-import pytest
 from conftest import make_stack, paths
 
-from ci.affected import affected, buildable, dedupe_by_repository, image_names, matches_any, reach
+from ci.affected import affected, buildable, dedupe_by_repository, image_names, reach
 from ci.stackgraph import Build, Service
 
 WARDEN = Service("warden", "ghcr.io/ns/warden:1.4.0", Build(
@@ -67,35 +66,6 @@ def test_reach_adds_the_build_context_of_each_image_a_change_affects():
 
 def test_reach_of_everything_is_everything():
     assert reach(ALL, None) is None
-
-
-@pytest.mark.parametrize(
-    "path, glob, expected",
-    [
-        ("lib/run.sh", "lib/*.sh", True),
-        ("lib/vendor/run.sh", "lib/*.sh", False),
-        ("shared/deep/er/config.toml", "shared/**/config.toml", True),
-        ("shared/config.toml", "shared/**/config.toml", True),
-        ("stacks/apps/warden-other/x", "stacks/apps/warden/**", False),
-    ],
-    ids=[
-        "star-in-its-directory",
-        "star-does-not-cross-a-slash",
-        "double-star-spans-directories",
-        "double-star-spans-none",
-        "subtree-is-not-a-prefix",
-    ],
-)
-def test_matches_any_matches_globs_by_directory(path, glob, expected):
-    assert matches_any(paths(path), [glob]) is expected
-
-
-def test_matches_any_is_true_when_only_a_later_glob_matches():
-    assert matches_any(paths("docs/index.md"), [".github/**", "docs/*.md"])
-
-
-def test_matches_any_with_no_globs_matches_nothing():
-    assert not matches_any(paths("docs/index.md"), [])
 
 
 def test_dedupe_collapses_services_building_the_same_image():

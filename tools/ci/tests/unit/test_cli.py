@@ -83,7 +83,9 @@ def mock_inventory() -> Mock:
 
 @pytest.fixture
 def mock_git() -> Mock:
-    return Mock(spec=Git)
+    git = Mock(spec=Git)
+    git.changed_files.return_value = None
+    return git
 
 
 @pytest.fixture
@@ -131,13 +133,13 @@ def test_affected_command_prints_the_images_changed_since_the_ref(
     subject_with_args, container, mock_stack_tree, mock_git, capsys
 ):
     mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
-    mock_git.changed_since.return_value = [PurePosixPath("stacks/apps/warden/app/main.py")]
+    mock_git.changed_files.return_value = [PurePosixPath("stacks/apps/warden/app/main.py")]
 
-    result = subject_with_args(["ci", "affected", "--since", "HEAD"])
+    result = subject_with_args(["ci", "affected", "--since", "HEAD", "--all-if-changed", "x/**"])
 
     assert result == 0
     assert is_container_setup(container, os.path.abspath("."))
-    mock_git.changed_since.assert_called_once_with("HEAD")
+    mock_git.changed_files.assert_called_once_with("HEAD", ["x/**"])
     assert json.loads(capsys.readouterr().out) == [
         {
             "service": "warden",
@@ -150,27 +152,15 @@ def test_affected_command_prints_the_images_changed_since_the_ref(
     ]
 
 
-def test_affected_command_prints_every_image_when_git_cannot_diff_the_ref(
+def test_affected_command_prints_every_image_when_git_says_everything_changed(
     subject_with_args, mock_stack_tree, mock_git, capsys
 ):
     mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
-    mock_git.changed_since.side_effect = GitError("fatal: bad revision 'gone'", 128)
+    mock_git.changed_files.return_value = None
 
     result = subject_with_args(["ci", "affected", "--since", "gone"])
 
     assert result == 0
-    assert [e["service"] for e in json.loads(capsys.readouterr().out)] == ["warden", "fiber"]
-
-
-def test_affected_command_prints_every_image_for_the_null_sha_without_asking_git(
-    subject_with_args, mock_stack_tree, mock_git, capsys
-):
-    mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
-
-    result = subject_with_args(["ci", "affected", "--since", "0" * 40])
-
-    assert result == 0
-    mock_git.changed_since.assert_not_called()
     assert [e["service"] for e in json.loads(capsys.readouterr().out)] == ["warden", "fiber"]
 
 
@@ -234,7 +224,6 @@ def test_test_command_runs_tests(
     assert is_container_setup(container, os.path.abspath("."))
 
     assert mock_suite_runner.run.call_args_list == expected_run_calls
-    mock_git.changed_since.assert_not_called()
 
 
 def test_test_command_with_a_tier_runs_only_that_tier(
@@ -253,7 +242,7 @@ def test_test_command_since_a_ref_runs_the_projects_inside_the_images_it_affects
     subject_with_args, mock_stack_tree, mock_inventory, mock_suite_runner, mock_git
 ):
     mock_stack_tree.stacks.return_value = WARDEN_AND_FIBER
-    mock_git.changed_since.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
+    mock_git.changed_files.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
     mock_inventory.projects.return_value = ALL_PROJECTS
     mock_suite_runner.run.return_value = 0
 

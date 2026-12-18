@@ -3,9 +3,9 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 
 import pytest
-from conftest import git, init_repo
+from conftest import git, init_repo, paths
 
-from ci.git import GitError
+from ci.git import GitError, matches_any
 
 
 class TestGit:
@@ -118,7 +118,7 @@ class TestGit:
 
         assert subject.locate(["stacks/apps/*/docker-compose.yml"], include_untracked=False) == []
 
-    def test_changed_since_lists_files_committed_since_the_ref(self, subject, repo):
+    def test_changed_files_lists_files_committed_since_the_ref(self, subject, repo):
         (repo / "README.md").write_text("")
         git(repo, "add", ".")
         git(repo, "commit", "-q", "-m", "init")
@@ -128,11 +128,11 @@ class TestGit:
         git(repo, "add", ".")
         git(repo, "commit", "-q", "-m", "change warden")
 
-        assert subject.changed_since("base") == [
+        assert subject.changed_files("base") == [
             PurePosixPath("stacks/apps/warden/app/main.py")
         ]
 
-    def test_changed_since_ignores_changes_made_on_the_ref_after_branching(
+    def test_changed_files_ignores_changes_made_on_the_ref_after_branching(
         self, subject, repo
     ):
         (repo / "README.md").write_text("")
@@ -148,9 +148,9 @@ class TestGit:
         git(repo, "add", ".")
         git(repo, "commit", "-q", "-m", "my change")
 
-        assert subject.changed_since("base") == [PurePosixPath("mine.py")]
+        assert subject.changed_files("base") == [PurePosixPath("mine.py")]
 
-    def test_changed_since_lists_both_paths_of_a_moved_file(self, subject, repo):
+    def test_changed_files_lists_both_paths_of_a_moved_file(self, subject, repo):
         (repo / "stacks/apps/a/app").mkdir(parents=True)
         (repo / "stacks/apps/a/app/x.py").write_text("print('x')\n")
         git(repo, "add", ".")
@@ -160,12 +160,12 @@ class TestGit:
         git(repo, "mv", "stacks/apps/a/app/x.py", "stacks/apps/b/app/x.py")
         git(repo, "commit", "-q", "-m", "move x to b")
 
-        assert subject.changed_since("base") == [
+        assert subject.changed_files("base") == [
             PurePosixPath("stacks/apps/a/app/x.py"),
             PurePosixPath("stacks/apps/b/app/x.py"),
         ]
 
-    def test_changed_since_includes_uncommitted_and_untracked_changes(
+    def test_changed_files_includes_uncommitted_and_untracked_changes(
         self, subject, repo
     ):
         (repo / "modified.py").write_text("before")
@@ -182,14 +182,14 @@ class TestGit:
         (repo / ".venv").mkdir()
         (repo / ".venv/ignored.py").write_text("ignored")
 
-        assert subject.changed_since("base") == [
+        assert subject.changed_files("base") == [
             PurePosixPath("deleted.py"),
             PurePosixPath("modified.py"),
             PurePosixPath("staged.py"),
             PurePosixPath("untracked.py"),
         ]
 
-    def test_changed_since_lists_a_file_untracked_after_the_ref_once(
+    def test_changed_files_lists_a_file_untracked_after_the_ref_once(
         self, subject, repo
     ):
         (repo / "x.py").write_text("one")
@@ -198,18 +198,17 @@ class TestGit:
         git(repo, "branch", "base")
         git(repo, "rm", "-q", "--cached", "x.py")
 
-        assert subject.changed_since("base") == [PurePosixPath("x.py")]
+        assert subject.changed_files("base") == [PurePosixPath("x.py")]
 
-    def test_changed_since_raises_for_an_unknown_ref(self, subject, repo):
+    def test_changed_files_is_everything_for_an_unknown_ref(self, subject, repo):
         (repo / "README.md").write_text("")
         git(repo, "add", ".")
         git(repo, "commit", "-q", "-m", "init")
 
-        with pytest.raises(GitError):
-            subject.changed_since("no-such-ref")
+        assert subject.changed_files("no-such-ref") is None
 
-    def test_changed_since_explains_a_ref_with_no_shared_history(
-        self, subject, repo
+    def test_changed_files_is_everything_and_says_why_for_a_ref_with_no_shared_history(
+        self, subject, repo, caplog
     ):
         (repo / "README.md").write_text("main")
         git(repo, "add", ".")
@@ -221,5 +220,66 @@ class TestGit:
         git(repo, "add", "other.md")
         git(repo, "commit", "-q", "-m", "unrelated root")
 
-        with pytest.raises(GitError, match="no history in common"):
-            subject.changed_since("base")
+        assert subject.changed_files("base") is None
+        assert "base has no history in common with HEAD" in caplog.text
+
+    def test_changed_files_is_everything_without_a_ref(self, subject):
+        assert subject.changed_files(None) is None
+
+    def test_changed_files_is_everything_for_the_null_sha(self, subject):
+        assert subject.changed_files("0" * 40) is None
+
+    def test_changed_files_is_everything_when_a_change_matches_an_all_if_changed_glob(
+        self, subject, repo
+    ):
+        committed(repo, "README.md")
+        (repo / ".github/workflows").mkdir(parents=True)
+        (repo / ".github/workflows/build.yml").write_text("on: push\n")
+
+        assert subject.changed_files("HEAD", [".github/workflows/*.yml"]) is None
+
+    def test_changed_files_lists_the_changes_when_none_matches_an_all_if_changed_glob(
+        self, subject, repo
+    ):
+        committed(repo, "README.md")
+        (repo / "main.py").write_text("")
+
+        assert subject.changed_files("HEAD", [".github/workflows/*.yml"]) == [
+            PurePosixPath("main.py")
+        ]
+
+
+@pytest.mark.parametrize(
+    "path, glob, expected",
+    [
+        ("lib/run.sh", "lib/*.sh", True),
+        ("lib/vendor/run.sh", "lib/*.sh", False),
+        ("shared/deep/er/config.toml", "shared/**/config.toml", True),
+        ("shared/config.toml", "shared/**/config.toml", True),
+        ("stacks/apps/warden-other/x", "stacks/apps/warden/**", False),
+    ],
+    ids=[
+        "star-in-its-directory",
+        "star-does-not-cross-a-slash",
+        "double-star-spans-directories",
+        "double-star-spans-none",
+        "subtree-is-not-a-prefix",
+    ],
+)
+def test_matches_any_matches_globs_by_directory(path, glob, expected):
+    assert matches_any(paths(path), [glob]) is expected
+
+
+def test_matches_any_is_true_when_only_a_later_glob_matches():
+    assert matches_any(paths("docs/index.md"), [".github/**", "docs/*.md"])
+
+
+def test_matches_any_with_no_globs_matches_nothing():
+    assert not matches_any(paths("docs/index.md"), [])
+
+
+def committed(repo, path: str) -> None:
+    """Commit one empty file, so HEAD exists to compare against."""
+    (repo / path).write_text("")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "init")

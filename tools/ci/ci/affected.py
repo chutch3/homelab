@@ -1,19 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from pathlib import PurePosixPath
 
+from ci.git import matches_any
 from ci.stackgraph import Build, Service, Stack
 
 Built = tuple[Service, Build]
-
-
-def matches_any(changed_files: Collection[PurePosixPath], globs: Sequence[str]) -> bool:
-    """True if any changed file matches any of the globs.
-
-    ``*`` stays inside one directory; ``**`` spans any number of them, including none.
-    """
-    return any(path.full_match(glob) for glob in globs for path in changed_files)
 
 
 def buildable(stacks: dict[str, Stack]) -> list[Built]:

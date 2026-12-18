@@ -1,6 +1,17 @@
+import logging
 import subprocess
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
+
+log = logging.getLogger(__name__)
+
+
+def matches_any(changed_files: Collection[PurePosixPath], globs: Sequence[str]) -> bool:
+    """True if any changed file matches any of the globs.
+
+    ``*`` stays inside one directory; ``**`` spans any number of them, including none.
+    """
+    return any(path.full_match(glob) for glob in globs for path in changed_files)
 
 
 class GitError(Exception):
@@ -99,7 +110,9 @@ class Git:
         deleted = self._run_git("ls-files", "--deleted", "--", *pathspecs)
         return sorted(PurePosixPath(path) for path in set(present) - set(deleted))
 
-    def changed_since(self, ref: str) -> list[PurePosixPath]:
+    def changed_files(
+        self, since: str | None, all_if_changed: Sequence[str] = ()
+    ) -> list[PurePosixPath] | None:
         """List the files changed since this branch left a git ref.
 
         Compares against the merge-base of the ref and HEAD, so changes made on
@@ -108,15 +121,29 @@ class Git:
         paths.
 
         Args:
-            ref: The git ref to compare against, e.g. ``origin/main``.
+            since: The git ref to compare against, e.g. ``origin/main``.
+            all_if_changed: Globs that, if a changed file matches one, make
+                everything count as changed.
 
         Returns:
-            Sorted, de-duplicated repo-relative paths, deleted files included.
+            Sorted, de-duplicated repo-relative paths, deleted files included;
+            or None when everything counts as changed: no ref, the null SHA of
+            a branch's first push, a ref git cannot diff against (logged), or a
+            change matching an ``all_if_changed`` glob.
 
         Raises:
-            GitError: If the ref is unknown or shares no history with HEAD.
+            GitError: If git fails after finding where the branch left the ref.
         """
-        common_ref = self._merge_base(ref)
+        if since is None or set(since) == {"0"}:
+            return None
+        try:
+            common_ref = self._merge_base(since)
+        except GitError as error:
+            log.info("%s; treating everything as changed", error)
+            return None
         changed = self._run_git("diff", "--name-only", "--no-renames", common_ref)
         changed.extend(self._run_git("ls-files", "--others", "--exclude-standard"))
-        return sorted({PurePosixPath(path) for path in changed})
+        files = sorted({PurePosixPath(path) for path in changed})
+        if matches_any(files, all_if_changed):
+            return None
+        return files
