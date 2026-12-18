@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ci.docker import ClusterUnreachable, Docker
-from ci.stackgraph import StackTree, UnresolvedGraph, declared_edges, deploy_order, required_by
+from ci.catalog import StackCatalog, UnresolvedGraph
+from ci.stackgraph import declared_edges, deploy_order, required_by
 from ci.stackstate import StackState, stack_states
 
 log = logging.getLogger(__name__)
@@ -62,12 +63,12 @@ class PlanRow:
 
 
 class DeployPlanner:
-    def __init__(self, tree: StackTree, docker: Docker) -> None:
-        self._tree = tree
+    def __init__(self, catalog: StackCatalog, docker: Docker) -> None:
+        self._catalog = catalog
         self._docker = docker
 
     def rows(self, targets: list[str] | None = None) -> list[PlanRow]:
-        edges = declared_edges(self._tree.stacks())
+        edges = declared_edges(self._catalog.stacks())
         order = deploy_order(edges, targets)
         states = stack_states(self._docker.services())
         pulled_in = required_by(edges, targets or [])

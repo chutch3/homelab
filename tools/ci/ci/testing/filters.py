@@ -1,13 +1,8 @@
-import logging
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import PurePosixPath
 
-from dependency_injector.wiring import Provide, inject
-
-from ci.git import Git, GitError
-from ci.models import Project, Tier
-
-log = logging.getLogger(__name__)
+from ci.models import TestProject, Tier
 
 DEFAULT_TIERS = frozenset({Tier.UNIT, Tier.INTEGRATION})
 
@@ -16,7 +11,7 @@ class SelectionError(Exception):
     """The request can't select anything sensible: an error, not an empty run."""
 
 
-def by_path(projects: list[Project], path: PurePosixPath | None) -> list[Project]:
+def by_path(projects: list[TestProject], path: PurePosixPath | None) -> list[TestProject]:
     """Select the projects a path points at.
 
     Args:
@@ -38,42 +33,27 @@ def by_path(projects: list[Project], path: PurePosixPath | None) -> list[Project
     raise SelectionError(f"no projects at {path}")
 
 
-@inject
 def by_changes(
-    projects: list[Project], since: str | None, git: Git = Provide["git"]
-) -> list[Project]:
-    """Select the projects with a file changed since a ref.
+    projects: list[TestProject], changed: Collection[PurePosixPath] | None
+) -> list[TestProject]:
+    """Select the projects a change is in.
 
-    A change belongs to the innermost project containing it, so a change in a
-    nested project doesn't select the project around it.
+    A changed file selects every project whose folder holds it, so a change in
+    a nested project also selects the project around it, but not its siblings.
 
     Args:
         projects: The projects to select from.
-        since: The ref to compare against, or None to keep every project.
-        git: Reads what changed.
+        changed: Repo-relative changed files, or None when everything changed.
 
     Returns:
-        The projects owning a changed file, in their original order. Every
-        project when there's no usable ref: None, the null SHA of a branch's
-        first push, or a ref git can't diff against.
+        The selected projects, in their original order.
     """
-    if since is None:
+    if changed is None:
         return projects
-    if set(since) == {"0"}:
-        log.info("--since %s is the null SHA; selecting every project", since)
-        return projects
-
-    try:
-        changed = git.changed_since(since)
-    except GitError as error:
-        log.info("%s; selecting every project", error)
-        return projects
-
-    owners = {_find_parent_project(path, projects) for path in changed}
-    return [project for project in projects if project in owners]
+    return [p for p in projects if any(f.is_relative_to(p.path) for f in changed)]
 
 
-def by_tier(projects: list[Project], tier: Tier | None) -> list[Project]:
+def by_tier(projects: list[TestProject], tier: Tier | None) -> list[TestProject]:
     """Narrow each project's suites to the requested tiers.
 
     Without a tier, each suite runs its untiered group if it has one (a JS
@@ -105,19 +85,3 @@ def by_tier(projects: list[Project], tier: Tier | None) -> list[Project]:
         if suites:
             selected.append(replace(project, suites=frozenset(suites)))
     return selected
-
-
-def _find_parent_project(
-    path: PurePosixPath, projects: list[Project]
-) -> Project | None:
-    """Find the innermost project that contains a path.
-
-    Args:
-        path: A repo-relative path inside a project.
-        projects: The projects to search.
-
-    Returns:
-        The project nearest above ``path``, or None if no project contains it.
-    """
-    by_path = {project.path: project for project in projects}
-    return next((by_path[parent] for parent in path.parents if parent in by_path), None)

@@ -46,15 +46,11 @@ jobs:
                   else
                       base="${{ github.event.before }}"
                   fi
-                  if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
-                     || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-                      files=".github/workflows/build.yml"   # matches --all-if-changed → everything
-                  else
-                      files="$(git diff --name-only "$base"...HEAD)"
-                  fi
-                  everything=(--all-if-changed .github/workflows/build.yml)
-                  units="$(printf '%s\n' "$files" | uv run ci affected "${everything[@]}")"
-                  projects="$(printf '%s\n' "$files" | uv run ci projects "${everything[@]}")"
+                  # No base, the null SHA, or a commit git can't find: everything.
+                  since=(--all-if-changed .github/workflows/build.yml)
+                  if [ -n "$base" ]; then since+=(--since "$base"); fi
+                  units="$(uv run ci affected "${since[@]}")"
+                  projects="$(uv run ci test "${since[@]}" --list)"
                   echo "units=$units" >> "$GITHUB_OUTPUT"
                   echo "projects=$projects" >> "$GITHUB_OUTPUT"
                   echo "Affected units:    $units"

@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections.abc import Callable, Generator
+from dataclasses import replace
 from pathlib import PurePosixPath
 from unittest.mock import Mock, call, patch
 
 import pytest
 from dependency_injector import providers
-from factories import ProjectFactory, SuiteFactory
+from conftest import make_service, make_stack
+from factories import SuiteFactory
 
-from ci.affected import UnitCatalog
 from ci.apptests import SuiteRunner
 from ci.cli import (
     main,
@@ -18,17 +20,31 @@ from ci.cli import (
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.idempotence import IdempotenceCheck
-from ci.models import Project, SuiteKind, TestGroup, Tier
-from ci.git import GitError
-from ci.stackgraph import StackTree, UnresolvedGraph
+from ci.models import SuiteKind, TestGroup, TestProject, Tier
+from ci.git import Git, GitError
+from ci.catalog import Built, Stack, StackCatalog, UnresolvedGraph, buildable
 from ci.testing.filters import SelectionError
 
 
-@pytest.fixture
-def mock_catalog() -> Mock:
-    mock = Mock(spec=UnitCatalog)
-    return mock
+WARDEN_AND_FIBER = {
+    name: make_stack(name, services=(make_service(name),)) for name in ("warden", "fiber")
+}
 
+WARDEN_APP = TestProject(
+    path=PurePosixPath("stacks/apps/warden/app"),
+    suites=frozenset(
+        {
+            SuiteFactory.build(
+                kind=SuiteKind.PYTHON,
+                groups=frozenset(
+                    {TestGroup(Tier.INTEGRATION, None), TestGroup(Tier.UNIT, None)}
+                ),
+            )
+        }
+    ),
+)
+FIBER_APP = replace(WARDEN_APP, path=PurePosixPath("stacks/apps/fiber/app"))
+ALL_PROJECTS = [FIBER_APP, WARDEN_APP]
 
 @pytest.fixture
 def mock_suite_runner() -> Mock:
@@ -55,9 +71,14 @@ def mock_deploy_planner() -> Mock:
 
 
 @pytest.fixture
-def mock_stack_tree() -> Mock:
-    mock = Mock(spec=StackTree)
+def mock_stack_catalog() -> Mock:
+    mock = Mock(spec=StackCatalog)
     return mock
+
+
+@pytest.fixture
+def mock_git() -> Mock:
+    return Mock(spec=Git)
 
 
 @pytest.fixture
@@ -68,23 +89,23 @@ def fake_ratchet() -> frozenset[str]:
 @pytest.fixture
 def subject_with_args(
     container,
-    mock_catalog,
     mock_suite_runner,
     mock_registry_gc,
     mock_idepotence_check,
     mock_deploy_planner,
-    mock_stack_tree,
+    mock_stack_catalog,
+    mock_git,
     fake_ratchet,
 ) -> Generator[Callable[[list[str] | None], int], None, None]:
     original_argv = sys.argv.copy()
 
     with container.override_providers(
-        catalog=mock_catalog,
         suite_runner=mock_suite_runner,
         registry_gc=mock_registry_gc,
         idempotence=mock_idepotence_check,
         planner=mock_deploy_planner,
-        stack_tree=mock_stack_tree,
+        stack_catalog=mock_stack_catalog,
+        git=mock_git,
         ratchet=providers.Object(fake_ratchet),
     ):
 
@@ -99,149 +120,104 @@ def subject_with_args(
         container.unwire()
 
 
-def test_affected_command_prints_the_affected_files(
-    subject_with_args,
-    container,
-    mock_catalog,
-    capsys,
+def test_affected_command_prints_the_images_changed_since_the_ref(
+    subject_with_args, container, mock_stack_catalog, capsys
 ):
-    mock_catalog.matrix.return_value = [{"warden": {"test": "docker-compose.yml"}}]
-    result = subject_with_args(
-        ["ci", "affected", "file1", "file2", "--all-if-changed", "a/**", "--all-if-changed", "b"]
-    )
+    mock_stack_catalog.images.return_value = built(WARDEN_AND_FIBER["warden"])
+
+    result = subject_with_args(["ci", "affected", "--since", "HEAD", "--all-if-changed", "x/**"])
 
     assert result == 0
     assert is_container_setup(container, os.path.abspath("."))
-    mock_catalog.matrix.assert_called_once_with(["file1", "file2"], ["a/**", "b"])
-    assert capsys.readouterr().out == '[{"warden": {"test": "docker-compose.yml"}}]\n'
+    mock_stack_catalog.images.assert_called_once_with(since="HEAD", all_if_changed=["x/**"])
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "service": "warden",
+            "image_name": "warden",
+            "context": "stacks/apps/warden",
+            "dockerfile": None,
+            "compose_file": "stacks/apps/warden/docker-compose.yml",
+            "stack_dir": "stacks/apps/warden",
+        }
+    ]
 
 
-def test_affected_command_propagates_the_error(subject_with_args, mock_catalog):
-    mock_catalog.matrix.side_effect = RuntimeError("Test error")
+def test_affected_command_propagates_the_error(subject_with_args, mock_stack_catalog):
+    mock_stack_catalog.images.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
-        subject_with_args(["ci", "affected", "file1", "file2"])
-    mock_catalog.matrix.assert_called_once_with(["file1", "file2"], [])
+        subject_with_args(["ci", "affected"])
 
 
-SELECTED_PROJECTS = [
-    Project(
-        path=PurePosixPath("stacks/apps/warden/app"),
-        suites=(
-            SuiteFactory.build(
-                kind=SuiteKind.PYTHON,
-                groups=frozenset(
-                    {TestGroup(Tier.INTEGRATION, None), TestGroup(Tier.UNIT, None)}
-                ),
-            ),
-        ),
-    )
-]
 
 
 @pytest.mark.parametrize(
-    "args,expected_select_call,expected_run_calls",
+    "args,expected_select,expected_run",
     [
         pytest.param(
             ["ci", "test"],
-            call(path=None, since=None, tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
+            call(None, None, since=None, all_if_changed=[]),
+            call(ALL_PROJECTS, python_opts="", js_opts="", tier=None),
             id="everything-when-no-path-is-given",
         ),
         pytest.param(
-            ["ci", "test", "--since", "HEAD"],
-            call(path=None, since="HEAD", tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
-            id="uncommitted-work-only",
+            ["ci", "test", "stacks/apps/warden"],
+            call(PurePosixPath("stacks/apps/warden"), None, since=None, all_if_changed=[]),
+            call(ALL_PROJECTS, python_opts="", js_opts="", tier=None),
+            id="a-path",
         ),
         pytest.param(
-            ["ci", "test", "."],
-            call(path=PurePosixPath("."), since=None, tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
-            id="everything",
+            ["ci", "test", "--tier", "unit"],
+            call(None, Tier.UNIT, since=None, all_if_changed=[]),
+            call(ALL_PROJECTS, python_opts="", js_opts="", tier=Tier.UNIT),
+            id="a-tier",
         ),
         pytest.param(
-            ["ci", "test", "stacks/apps"],
-            call(path=PurePosixPath("stacks/apps"), since=None, tier=None),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
-            id="everything-under-a-directory",
-        ),
-        pytest.param(
-            ["ci", "test", "stacks/apps", "--since", "origin/main"],
-            call(
-                path=PurePosixPath("stacks/apps"),
-                since="origin/main",
-                tier=None,
-            ),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
-            id="changed-under-a-directory",
-        ),
-        pytest.param(
-            ["ci", "test", "stacks/apps/warden/app"],
-            call(
-                path=PurePosixPath("stacks/apps/warden/app"),
-                since=None,
-                tier=None,
-            ),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=None)],
-            id="one-project",
-        ),
-        pytest.param(
-            ["ci", "test", "stacks/apps/warden/app", "--tier", "unit"],
-            call(
-                path=PurePosixPath("stacks/apps/warden/app"),
-                since=None,
-                tier=Tier.UNIT,
-            ),
-            [call(SELECTED_PROJECTS, python_opts="", js_opts="", tier=Tier.UNIT)],
-            id="one-tier-of-a-project",
-        ),
-        pytest.param(
-            ["ci", "test", "stacks/apps/warden/app", "--python-opts=-x -k quota"],
-            call(
-                path=PurePosixPath("stacks/apps/warden/app"),
-                since=None,
-                tier=None,
-            ),
-            [call(SELECTED_PROJECTS, python_opts="-x -k quota", js_opts="", tier=None)],
-            id="python-opts",
+            ["ci", "test", "--since", "origin/main", "--all-if-changed", "x/**"],
+            call(None, None, since="origin/main", all_if_changed=["x/**"]),
+            call(ALL_PROJECTS, python_opts="", js_opts="", tier=None),
+            id="since-a-ref",
         ),
         pytest.param(
             ["ci", "test", "--python-opts=-x", "--js-opts=--bail"],
-            call(
-                path=None,
-                since=None,
-                tier=None,
-            ),
-            [call(SELECTED_PROJECTS, python_opts="-x", js_opts="--bail", tier=None)],
+            call(None, None, since=None, all_if_changed=[]),
+            call(ALL_PROJECTS, python_opts="-x", js_opts="--bail", tier=None),
             id="python-and-js-opts",
         ),
     ],
 )
-def test_test_command_runs_tests(
-    subject_with_args,
-    container,
-    mock_suite_runner,
-    args,
-    expected_select_call,
-    expected_run_calls,
+def test_test_command_runs_the_projects_the_runner_selects(
+    subject_with_args, container, mock_suite_runner, args, expected_select, expected_run
 ):
-    mock_suite_runner.select.return_value = SELECTED_PROJECTS
+    mock_suite_runner.select.return_value = ALL_PROJECTS
     mock_suite_runner.run.return_value = 0
 
     result = subject_with_args(args)
+
     assert result == 0
     assert is_container_setup(container, os.path.abspath("."))
+    assert mock_suite_runner.select.call_args_list == [expected_select]
+    assert mock_suite_runner.run.call_args_list == [expected_run]
 
-    assert mock_suite_runner.select.call_args_list == [expected_select_call]
-    assert mock_suite_runner.run.call_args_list == expected_run_calls
+
+def test_test_command_list_prints_the_selected_projects_instead_of_running_them(
+    subject_with_args, mock_suite_runner, capsys
+):
+    mock_suite_runner.select.return_value = ALL_PROJECTS
+
+    result = subject_with_args(["ci", "test", "--list"])
+
+    assert result == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {"project": "stacks/apps/fiber/app"},
+        {"project": "stacks/apps/warden/app"},
+    ]
+    mock_suite_runner.run.assert_not_called()
 
 
 def test_test_command_reports_a_selection_error_and_exits_1(
     subject_with_args, mock_suite_runner, caplog
 ):
-    mock_suite_runner.select.side_effect = SelectionError(
-        "no projects at stacks/apps/nope"
-    )
+    mock_suite_runner.select.side_effect = SelectionError("no projects at stacks/apps/nope")
 
     result = subject_with_args(["ci", "test", "stacks/apps/nope"])
 
@@ -254,56 +230,36 @@ def test_test_command_propagates_the_error(subject_with_args, mock_suite_runner)
     mock_suite_runner.select.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "test", "stacks/apps/warden/app"])
-    mock_suite_runner.select.assert_called_once_with(
-        path=PurePosixPath("stacks/apps/warden/app"), since=None, tier=None
-    )
 
 
-def test_projects_command_should_print_a_list_of_affected_projects(
-    subject_with_args, container, mock_suite_runner, capsys
+def test_images_command_prints_each_image_the_tree_builds(
+    subject_with_args, container, mock_stack_catalog, capsys
 ):
-    mock_suite_runner.affected_projects.return_value = [
-        ProjectFactory.build(path=PurePosixPath("stacks/apps/fiber/app")),
-        ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app")),
-    ]
-
-    result = subject_with_args(
-        ["ci", "projects", ".", "--all-if-changed", "a/**", "--all-if-changed", "b"]
-    )
-    assert result == 0
-    assert (
-        capsys.readouterr().out
-        == '[{"project": "stacks/apps/fiber/app"}, {"project": "stacks/apps/warden/app"}]\n'
-    )
-    assert is_container_setup(container, os.path.abspath("."))
-
-    mock_suite_runner.affected_projects.assert_called_once_with(["."], ["a/**", "b"])
-
-
-def test_projects_command_propagates_the_error(subject_with_args, mock_suite_runner):
-    mock_suite_runner.affected_projects.side_effect = RuntimeError("Test error")
-    with pytest.raises(RuntimeError, match="Test error"):
-        subject_with_args(["ci", "projects", "."])
-    mock_suite_runner.affected_projects.assert_called_once_with(["."], [])
-
-
-def test_images_command_prints_all_image_names(
-    subject_with_args, container, mock_catalog, capsys
-):
-    mock_catalog.image_names.return_value = ["image1", "image2", "image3"]
+    mock_stack_catalog.images.return_value = built(*WARDEN_AND_FIBER.values())
 
     result = subject_with_args(["ci", "images"])
+
     assert result == 0
-    assert capsys.readouterr().out == "image1\nimage2\nimage3\n"
+    assert capsys.readouterr().out == "fiber\nwarden\n"
     assert is_container_setup(container, os.path.abspath("."))
-    mock_catalog.image_names.assert_called_once()
 
 
-def test_images_command_propagates_the_error(subject_with_args, mock_catalog):
-    mock_catalog.image_names.side_effect = RuntimeError("Test error")
+def test_images_command_reports_a_tree_it_cannot_read_and_exits_1(
+    subject_with_args, mock_stack_catalog, capsys, caplog
+):
+    mock_stack_catalog.images.side_effect = UnresolvedGraph("broken: compose file is not valid YAML")
+
+    result = subject_with_args(["ci", "images"])
+
+    assert result == 1
+    assert caplog.messages == ["✗ broken: compose file is not valid YAML"]
+    assert capsys.readouterr().out == ""
+
+
+def test_images_command_propagates_the_error(subject_with_args, mock_stack_catalog):
+    mock_stack_catalog.images.side_effect = RuntimeError("Test error")
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "images"])
-    mock_catalog.image_names.assert_called_once()
 
 
 def test_gc_command_invokes_registry_gc(subject_with_args, container, mock_registry_gc):
@@ -371,17 +327,27 @@ def test_check_stacks_command_should_check_stack_invariants(
     mock_check_stacks,
     subject_with_args,
     container,
-    mock_stack_tree,
+    mock_stack_catalog,
+    mock_git,
     fake_ratchet,
 ):
+    mock_stack_catalog.stacks.return_value = WARDEN_AND_FIBER
+    mock_git.locate.return_value = [PurePosixPath("stacks/apps/warden/Dockerfile")]
+
     result = subject_with_args(["ci", "check-stacks"])
     assert result == 0
 
     assert is_container_setup(container, os.path.abspath("."))
 
-    mock_stack_tree.stacks.assert_called_once_with(include_untracked=False)
+    mock_stack_catalog.stacks.assert_called_once_with(include_untracked=False)
+    mock_git.locate.assert_called_once_with(
+        ["stacks/apps/warden/Dockerfile", "stacks/apps/fiber/Dockerfile"],
+        include_untracked=False,
+    )
     mock_check_stacks.assert_called_once_with(
-        mock_stack_tree.stacks.return_value, fake_ratchet
+        WARDEN_AND_FIBER,
+        fake_ratchet,
+        tracked=frozenset({PurePosixPath("stacks/apps/warden/Dockerfile")}),
     )
 
 
@@ -389,14 +355,15 @@ def test_check_stacks_command_should_check_stack_invariants(
 def test_check_stacks_command_propagates_the_error(
     mock_check_stacks,
     subject_with_args,
-    mock_stack_tree,
+    mock_stack_catalog,
+    mock_git,
     fake_ratchet,
 ):
+    mock_stack_catalog.stacks.return_value = {}
+    mock_git.locate.return_value = []
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "check-stacks"])
-    mock_check_stacks.assert_called_once_with(
-        mock_stack_tree.stacks.return_value, fake_ratchet
-    )
+    mock_check_stacks.assert_called_once_with({}, fake_ratchet, tracked=frozenset())
 
 
 @pytest.mark.parametrize(
@@ -409,9 +376,9 @@ def test_check_stacks_command_propagates_the_error(
 )
 @patch("ci.cli.check_stacks")
 def test_check_stacks_command_reports_a_tree_it_cannot_read_and_exits_1(
-    mock_check_stacks, subject_with_args, mock_stack_tree, caplog, error
+    mock_check_stacks, subject_with_args, mock_stack_catalog, caplog, error
 ):
-    mock_stack_tree.stacks.side_effect = error
+    mock_stack_catalog.stacks.side_effect = error
 
     result = subject_with_args(["ci", "check-stacks"])
 
@@ -425,3 +392,8 @@ def is_container_setup(container, expected_repo_root: str):
         container.config.repo_root() == expected_repo_root
         and len(container.wired_to_modules) == 1
     )
+
+
+def built(*stacks: Stack) -> list[Built]:
+    """Each stack's built services with their builds, as `StackCatalog.images` hands them out."""
+    return buildable({stack.name: stack for stack in stacks})

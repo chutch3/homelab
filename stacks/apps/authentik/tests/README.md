@@ -8,19 +8,19 @@ See [deployment](../blueprints/README.md#deployment) for production changes.
 **Fast checks** run the unit and integration suites without Docker.
 
 ```sh
-uv run ci test stacks/apps/authentik/checks
+uv run ci test stacks/apps/authentik
 ```
 
 **Migration rehearsal** needs Docker, about 6 GiB of available memory and 3–4 minutes.
 
 ```sh
-uv run ci test stacks/apps/authentik/checks --tier e2e
+uv run ci test stacks/apps/authentik --tier e2e
 ```
 
 **TV session only**
 
 ```sh
-uv run ci test stacks/apps/authentik/checks --tier e2e --python-opts="-k dashboard_session_is_host_scoped"
+uv run ci test stacks/apps/authentik --tier e2e --python-opts="-k dashboard_session_is_host_scoped"
 ```
 
 <details>
@@ -30,7 +30,7 @@ The suite defaults to the local socket and ignores Docker contexts. The SSH user
 
 ```sh
 AUTHENTIK_TEST_DOCKER_HOST=ssh://user@docker-host.example.test \
-  uv run ci test stacks/apps/authentik/checks --tier e2e
+  uv run ci test stacks/apps/authentik --tier e2e
 ```
 
 </details>
@@ -39,9 +39,9 @@ AUTHENTIK_TEST_DOCKER_HOST=ssh://user@docker-host.example.test \
 
 | Suite | Coverage |
 | --- | --- |
-| [Unit](tests/unit/test_blueprints.py) | Allowed blueprint objects, secret fields and group privileges |
-| [Integration](tests/integration/) | Copy script, protected routes, domain settings and [image versions](tests/e2e/environment/images.py) |
-| [E2E](tests/e2e/test_forward_auth.py) | Access policies, login callbacks, SSO and device cookies |
+| [Unit](unit/test_blueprints.py) | Allowed blueprint objects, secret fields and group privileges |
+| [Integration](integration/) | Copy script, protected routes, domain settings and [image versions](e2e/environment/images.py) |
+| [E2E](e2e/test_forward_auth.py) | Access policies, login callbacks, SSO and device cookies |
 
 ```mermaid
 flowchart LR

@@ -16,8 +16,8 @@ import re
 from datetime import datetime
 from typing import Any
 
-from ci.affected import UnitCatalog
 from ci.ports import Clock, CommandRunner
+from ci.catalog import StackCatalog
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class RegistryGc:
 
     def __init__(
         self,
-        catalog: UnitCatalog,
+        catalog: StackCatalog,
         commands: CommandRunner,
         clock: Clock,
     ) -> None:
@@ -70,7 +70,7 @@ class RegistryGc:
         """
         now_ts = self._clock.now_timestamp()
         total = 0
-        for image in self._catalog.image_names():
+        for image in sorted({service.image_name for service, _ in self._catalog.images()}):
             versions = self._gh_json(
                 ["--paginate", f"/user/packages/container/{image}/versions"]
             )

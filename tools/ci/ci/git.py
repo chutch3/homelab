@@ -1,5 +1,17 @@
+import logging
 import subprocess
+from collections.abc import Collection, Sequence
 from pathlib import PurePosixPath
+
+log = logging.getLogger(__name__)
+
+
+def matches_any(changed_files: Collection[PurePosixPath], globs: Sequence[str]) -> bool:
+    """True if any changed file matches any of the globs.
+
+    ``*`` stays inside one directory; ``**`` spans any number of them, including none.
+    """
+    return any(path.full_match(glob) for glob in globs for path in changed_files)
 
 
 class GitError(Exception):
@@ -71,45 +83,36 @@ class Git:
             raise
         return commit
 
-    def locate(self, filenames: set[str]) -> list[PurePosixPath]:
-        """Find files with these names anywhere in the working tree.
+    def locate(
+        self, patterns: Collection[str], *, include_untracked: bool = True
+    ) -> list[PurePosixPath]:
+        """Find the working tree's files matching these globs.
 
-        Includes tracked and untracked files git doesn't ignore, and leaves
-        out files deleted from the working tree.
+        Leaves out files git ignores and files deleted from the working tree.
 
         Args:
-            filenames: Bare filenames such as ``pyproject.toml``, matched at any depth.
+            patterns: Repo-relative globs. ``*`` stays inside one directory;
+                ``**`` spans any number, e.g. ``**/pyproject.toml``.
+            include_untracked: False keeps only the files git tracks — what the
+                next commit holds.
 
         Returns:
-            Sorted repo-relative paths, root-level files included.
+            Sorted repo-relative paths.
 
         Raises:
             GitError: If git fails.
         """
-        if not filenames:
+        if not patterns:
             return []
-        pathspecs = [f":(glob)**/{name}" for name in filenames]
-        present = self._run_git(
-            "ls-files", "--cached", "--others", "--exclude-standard", "--", *pathspecs
-        )
+        pathspecs = [f":(glob){pattern}" for pattern in patterns]
+        listing = ["--cached", "--others", "--exclude-standard"] if include_untracked else ["--cached"]
+        present = self._run_git("ls-files", *listing, "--", *pathspecs)
         deleted = self._run_git("ls-files", "--deleted", "--", *pathspecs)
         return sorted(PurePosixPath(path) for path in set(present) - set(deleted))
 
-    def tracked_files(self) -> set[PurePosixPath]:
-        """List every file git tracks — what the next commit holds.
-
-        Includes committed files and newly added ones; leaves out untracked
-        files and files staged for deletion.
-
-        Returns:
-            Repo-relative paths.
-
-        Raises:
-            GitError: If git fails.
-        """
-        return {PurePosixPath(path) for path in self._run_git("ls-files", "--cached")}
-
-    def changed_since(self, ref: str) -> list[PurePosixPath]:
+    def changed_files(
+        self, since: str | None, all_if_changed: Sequence[str] = ()
+    ) -> list[PurePosixPath] | None:
         """List the files changed since this branch left a git ref.
 
         Compares against the merge-base of the ref and HEAD, so changes made on
@@ -118,15 +121,29 @@ class Git:
         paths.
 
         Args:
-            ref: The git ref to compare against, e.g. ``origin/main``.
+            since: The git ref to compare against, e.g. ``origin/main``.
+            all_if_changed: Globs that, if a changed file matches one, make
+                everything count as changed.
 
         Returns:
-            Sorted, de-duplicated repo-relative paths, deleted files included.
+            Sorted, de-duplicated repo-relative paths, deleted files included;
+            or None when everything counts as changed: no ref, the null SHA of
+            a branch's first push, a ref git cannot diff against (logged), or a
+            change matching an ``all_if_changed`` glob.
 
         Raises:
-            GitError: If the ref is unknown or shares no history with HEAD.
+            GitError: If git fails after finding where the branch left the ref.
         """
-        common_ref = self._merge_base(ref)
+        if since is None or set(since) == {"0"}:
+            return None
+        try:
+            common_ref = self._merge_base(since)
+        except GitError as error:
+            log.info("%s; treating everything as changed", error)
+            return None
         changed = self._run_git("diff", "--name-only", "--no-renames", common_ref)
         changed.extend(self._run_git("ls-files", "--others", "--exclude-standard"))
-        return sorted({PurePosixPath(path) for path in changed})
+        files = sorted({PurePosixPath(path) for path in changed})
+        if matches_any(files, all_if_changed):
+            return None
+        return files

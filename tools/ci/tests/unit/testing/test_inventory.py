@@ -9,7 +9,7 @@ from dependency_injector import providers
 from factories import SuiteFactory
 
 from ci.git import Git
-from ci.models import Project, SuiteKind, TestGroup, Tier
+from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.language import Language
 
 
@@ -51,10 +51,10 @@ class TestInventory:
             kind=SuiteKind.JS, groups=frozenset({TestGroup(None, None)})
         )
 
-        projects = subject.projects()
+        projects = subject.test_projects()
 
         assert projects == [
-            Project(
+            TestProject(
                 path=PurePosixPath("stacks/apps/beholder/app"),
                 suites=frozenset(
                     {python.find_suite.return_value, js.find_suite.return_value}
@@ -62,7 +62,7 @@ class TestInventory:
             )
         ]
 
-        mock_git.locate.assert_called_once_with({"pyproject.toml", "package.json"})
+        mock_git.locate.assert_called_once_with(["**/pyproject.toml", "**/package.json"])
         python.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
         js.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
 
@@ -80,10 +80,10 @@ class TestInventory:
             kind=SuiteKind.JS, groups=frozenset({TestGroup(None, None)})
         )
 
-        projects = subject.projects()
+        projects = subject.test_projects()
 
         assert projects == [
-            Project(
+            TestProject(
                 path=PurePosixPath("stacks/apps/beholder/app"),
                 suites=frozenset({js.find_suite.return_value}),
             )
@@ -99,7 +99,7 @@ class TestInventory:
             kind=SuiteKind.PYTHON, groups=frozenset({TestGroup(Tier.UNIT, None)})
         )
 
-        projects = subject.projects()
+        projects = subject.test_projects()
 
         assert [project.path for project in projects] == [
             PurePosixPath("stacks/apps/beholder/app"),

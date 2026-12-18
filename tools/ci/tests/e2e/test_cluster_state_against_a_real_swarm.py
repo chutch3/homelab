@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import run_ci
+from conftest import git, run_ci
 
 from ci.docker import SERVICE_LS
 
@@ -97,6 +97,7 @@ def repo(tmp_path_factory):
             pytest.skip(f"cannot init a local swarm: {init.stderr.strip()}")
 
         root = tmp_path_factory.mktemp("repo")
+        git(root, "init", "-q")  # the CLI finds stacks through git
         for stack, compose in REPO.items():
             path = root / "stacks" / "apps" / stack / "docker-compose.yml"
             path.parent.mkdir(parents=True)

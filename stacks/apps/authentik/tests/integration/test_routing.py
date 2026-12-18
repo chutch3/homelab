@@ -8,7 +8,7 @@ import yaml
 from blueprint_yaml import load_blueprint, resolve_url
 
 
-APP_ROOT = Path(__file__).resolve().parents[3]
+APP_ROOT = Path(__file__).resolve().parents[2]
 ROOT = APP_ROOT.parents[2]
 CALLBACK_ROUTERS = ("authentik-outpost", "authentik-outpost-callback")
 

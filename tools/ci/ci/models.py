@@ -47,6 +47,10 @@ class Suite:
 
 
 @dataclass(frozen=True)
-class Project:
+class TestProject:
+    """A directory with test suites, run from that directory."""
+
+    __test__ = False  # not a pytest test class, despite the name
+
     path: PurePosixPath
     suites: frozenset[Suite]
