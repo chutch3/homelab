@@ -5,13 +5,13 @@ from fsspec.implementations.local import LocalFileSystem
 
 from ci.adapters import Subprocess, SystemClock
 from ci.apptests import SuiteRunner
+from ci.catalog import BuildFactory, ServiceFactory, StackCatalog, StackFactory
 from ci.deploy import DeployPlanner
 from ci.docker import Docker
 from ci.gc import RegistryGc
 from ci.git import Git
 from ci.idempotence import IdempotenceCheck
 from ci.stackcheck import load_ratchet
-from ci.catalog import BuildFactory, ServiceFactory, StackCatalog, StackFactory
 from ci.testing.inventory import Inventory
 from ci.testing.language import JsLanguage, PythonLanguage
 
@@ -24,9 +24,9 @@ class Container(containers.DeclarativeContainer):
     clock = providers.Singleton(SystemClock)
 
     git = providers.Singleton(Git, repo_root=config.repo_root)
-    build_factory = providers.Factory(BuildFactory)
-    service_factory = providers.Factory(ServiceFactory, builds=build_factory)
-    stack_factory = providers.Factory(
+    build_factory = providers.Singleton(BuildFactory)
+    service_factory = providers.Singleton(ServiceFactory, builds=build_factory)
+    stack_factory = providers.Singleton(
         StackFactory, services=service_factory, repo_root=config.repo_root
     )
     stack_catalog = providers.Singleton(
