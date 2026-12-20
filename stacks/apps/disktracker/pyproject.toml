@@ -1,0 +1,25 @@
+[project]
+name = "disktracker-e2e"
+version = "0.1.0"
+description = "End-to-end tests that drive the backend and frontend together in a browser"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "disktracker",
+    "playwright>=1.49,<2",
+    "pytest>=8,<10",
+    "testcontainers[postgres]>=4.15,<5",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+disktracker = { path = "backend", editable = true }
+disktracker-listing-text = { path = "listing_text", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests/e2e"]
+addopts = "--strict-markers"

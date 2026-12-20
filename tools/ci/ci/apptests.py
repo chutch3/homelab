@@ -5,8 +5,8 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
-from ci.affected import UnitCatalog, matches_any
-from ci.models import Project, SuiteKind, Tier
+from ci.git import Git
+from ci.models import SuiteKind, TestProject, Tier
 from ci.testing.filters import by_changes, by_path, by_tier
 from ci.testing.inventory import Inventory
 from ci.testing.language import Language
@@ -15,73 +15,51 @@ log = logging.getLogger(__name__)
 
 
 class SuiteRunner:
-    """Everything `ci test` does: pick the projects, run both languages, report.
-
-    Lives here rather than in the CLI handler so the selection rules — including
-    ``--affected``, which needs a git diff and the build matrix — are inner-ring
-    logic with tests, not something only reachable through argparse.
-    """
+    """Chooses the test projects a run covers, and runs their suites in each project's directory."""
 
     def __init__(
         self,
-        catalog: UnitCatalog,
+        git: Git,
         inventory: Inventory,
         languages: list[Language],
         repo_root: str | Path = ".",
     ) -> None:
-        self._catalog = catalog
+        self._git = git
         self._inventory = inventory
         self._languages = languages
         self._root = str(repo_root)
 
     def select(
         self,
-        path: PurePosixPath | None = None,
+        path: PurePosixPath | None,
+        tier: Tier | None,
+        *,
         since: str | None = None,
-        tier: Tier | None = None,
-    ) -> list[Project]:
-        projects = self._inventory.projects()
-        projects = by_path(projects, path)
-        projects = by_changes(projects, since)
-        projects = by_tier(projects, tier)
-        return projects
-
-    def affected_projects(
-        self, changed: list[str], all_if_changed: Sequence[str] = ()
-    ) -> list[Project]:
-        """Projects a change reaches, by either route — or every project.
-
-        A project is affected if it sits under a build context the change touched —
-        which honours ``x-homelab.watch`` fan-out — *or* if the change edited a file
-        inside it. The second route is what reaches projects that build no image,
-        such as ``tools/ci``.
+        all_if_changed: Sequence[str] = (),
+    ) -> list[TestProject]:
+        """The projects to run, each narrowed to the suites the tier asks for.
 
         Args:
-            changed: Repo-relative paths of the changed files.
-            all_if_changed: Globs that, if any changed file matches one, make
-                every project affected, whether or not it builds an image.
+            path: A repo-relative project, or a directory above projects, or
+                None for every project.
+            tier: The tier to run, or None for each suite's default run.
+            since: A git ref; only projects holding a file changed since it.
+                None for every project.
+            all_if_changed: Globs that, if a changed file matches one, select
+                every project.
 
         Returns:
-            The affected projects, in inventory order.
+            The selected projects, sorted by path.
+
+        Raises:
+            SelectionError: No project is at or under ``path``.
         """
-        if matches_any(changed, all_if_changed):
-            return self._inventory.projects()
-        contexts = [
-            PurePosixPath(context)
-            for entry in self._catalog.matrix(changed)
-            if (context := entry["context"])
-        ]
-        files = [PurePosixPath(path) for path in changed]
-        return [
-            project
-            for project in self._inventory.projects()
-            if any(project.path.is_relative_to(context) for context in contexts)
-            or any(file.is_relative_to(project.path) for file in files)
-        ]
+        changed = self._git.changed_files(since, all_if_changed)
+        return by_tier(by_changes(by_path(self._inventory.test_projects(), path), changed), tier)
 
     def run(
         self,
-        projects: list[Project],
+        projects: list[TestProject],
         python_opts: str,
         js_opts: str,
         tier: Tier | None,

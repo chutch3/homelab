@@ -6,29 +6,29 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
-from unittest.mock import create_autospec, patch
+from unittest.mock import Mock, create_autospec
 
 import pytest
-from conftest import ROOT
-from factories import ProjectFactory, SuiteFactory
+from conftest import paths
+from factories import TestProjectFactory, SuiteFactory
 
-from ci.models import SuiteKind, TestGroup, Tier
+from ci.models import Suite, SuiteKind, TestGroup, TestProject, Tier
+from ci.testing.filters import SelectionError
 from ci.testing.inventory import Inventory
 from ci.testing.language import PythonLanguage
 
+TIERED = Suite(
+    SuiteKind.PYTHON,
+    frozenset({TestGroup(Tier.UNIT, None), TestGroup(Tier.INTEGRATION, None)}),
+)
+WARDEN_APP = TestProject(PurePosixPath("stacks/apps/warden/app"), frozenset({TIERED}))
+TOOLS_CI = TestProject(PurePosixPath("tools/ci"), frozenset({TIERED}))
+
 
 class TestSuiteRunner:
-    """`SuiteRunner` — the whole `ci test` decision, moved out of the CLI handler."""
+    """`SuiteRunner` — running the suites of the projects it is handed."""
 
     PY = "stacks/apps/warden/app"
-    BUILDABLE = (
-        "services:\n  warden:\n    image: ghcr.io/ns/warden:1.0.0\n"
-        "    build: { context: ., dockerfile: Dockerfile }\n"
-    )
-
-    @pytest.fixture
-    def mock_inventory(self):
-        return create_autospec(Inventory, instance=True)
 
     @pytest.fixture
     def mock_python(self):
@@ -37,108 +37,44 @@ class TestSuiteRunner:
         return language
 
     @pytest.fixture
-    def subject(self, container, mock_inventory, mock_python, tmp_path):
+    def subject(self, container, mock_python, tmp_path):
         container.config.repo_root.from_value(str(tmp_path))
-        with container.override_providers(
-            inventory=mock_inventory,
-            languages=[mock_python],
-        ):
+        with container.override_providers(languages=[mock_python]):
             yield container.suite_runner()
 
-    @patch("ci.apptests.by_path", autospec=True)
-    @patch("ci.apptests.by_changes", autospec=True)
-    @patch("ci.apptests.by_tier", autospec=True)
-    def test_select_should_apply_each_filter_return_applicable_projects(
-        self,
-        mock_by_tier,
-        mock_by_changes,
-        mock_by_path,
-        subject,
-        mock_inventory,
+    @pytest.fixture
+    def mock_inventory(self):
+        inventory = Mock(spec=Inventory)
+        inventory.test_projects.return_value = [WARDEN_APP, TOOLS_CI]
+        return inventory
+
+    @pytest.fixture
+    def selector(self, container, memory_git, mock_inventory):
+        with container.override_providers(git=memory_git, inventory=mock_inventory):
+            yield container.suite_runner()
+
+    def test_select_without_a_ref_narrows_every_project_to_the_path_and_tier(self, selector):
+        [warden] = selector.select(PurePosixPath("stacks/apps"), Tier.UNIT)
+
+        assert warden.path == WARDEN_APP.path
+        assert {g.tier for s in warden.suites for g in s.groups} == {Tier.UNIT}
+
+    def test_select_since_a_ref_keeps_the_projects_a_change_edits(self, selector, memory_git):
+        memory_git.changed_files.return_value = paths("tools/ci/ci/cli.py")
+
+        selected = selector.select(None, None, since="main", all_if_changed=[".github/**"])
+
+        memory_git.changed_files.assert_called_once_with("main", [".github/**"])
+        assert [p.path for p in selected] == [TOOLS_CI.path]
+
+    def test_select_raises_for_a_path_with_no_projects_even_when_nothing_changed(
+        self, selector, memory_git
     ):
-        expected_projects = [ProjectFactory.build()]
-        mock_inventory.projects.return_value = expected_projects
+        memory_git.changed_files.return_value = []
 
-        mock_by_path.return_value = expected_projects
-        mock_by_changes.return_value = expected_projects
-        mock_by_tier.return_value = expected_projects
-
-        actual = subject.select(
-            path=PurePosixPath("stacks/apps"), since="HEAD", tier=Tier.UNIT
-        )
-        assert actual == expected_projects
-
-        mock_by_path.assert_called_once_with(
-            expected_projects, PurePosixPath("stacks/apps")
-        )
-        mock_by_changes.assert_called_once_with(expected_projects, "HEAD")
-        mock_by_tier.assert_called_once_with(expected_projects, Tier.UNIT)
-
-    def test_a_project_is_affected_when_the_diff_edits_a_file_inside_it(
-        self, subject, mock_inventory
-    ):
-        warden = ProjectFactory.build(path=PurePosixPath(self.PY))
-        mock_inventory.projects.return_value = [warden]
-
-        assert subject.affected_projects([f"{self.PY}/main.py"]) == [warden]
-
-    def test_a_project_is_not_affected_by_an_unrelated_change(
-        self, subject, mock_inventory
-    ):
-        mock_inventory.projects.return_value = [
-            ProjectFactory.build(path=PurePosixPath(self.PY))
-        ]
-
-        assert subject.affected_projects(["docs/readme.md"]) == []
-
-    def test_a_prefix_that_is_not_a_directory_boundary_does_not_count(
-        self, subject, mock_inventory
-    ):
-        mock_inventory.projects.return_value = [
-            ProjectFactory.build(path=PurePosixPath("a/warden"))
-        ]
-
-        assert subject.affected_projects(["a/warden-other/x.py"]) == []
-
-    def test_a_project_is_affected_through_the_build_context_it_sits_under(
-        self, container, filesystem, mock_inventory
-    ):
-        filesystem.pipe_file(
-            f"{ROOT}/stacks/apps/warden/docker-compose.yml", self.BUILDABLE.encode()
-        )
-        warden = ProjectFactory.build(path=PurePosixPath(self.PY))
-        mock_inventory.projects.return_value = [warden]
-        with container.override_providers(inventory=mock_inventory):
-            runner = container.suite_runner()
-        # The compose file sits outside the project but inside its build context,
-        # so only the context route can reach the project.
-        assert runner.affected_projects(["stacks/apps/warden/docker-compose.yml"]) == [
-            warden
-        ]
-
-    def test_a_project_that_builds_no_image_is_still_reached_by_a_path_edit(
-        self, subject, mock_inventory
-    ):
-        ci = ProjectFactory.build(path=PurePosixPath("tools/ci"))
-        mock_inventory.projects.return_value = [ci]
-
-        assert subject.affected_projects(["tools/ci/ci/stackgraph.py"]) == [ci]
-
-    def test_every_project_is_affected_when_a_change_matches_all_if_changed(
-        self, subject, mock_inventory
-    ):
-        everything = [
-            ProjectFactory.build(path=PurePosixPath(self.PY)),
-            ProjectFactory.build(path=PurePosixPath("tools/ci")),
-        ]
-        mock_inventory.projects.return_value = everything
-
-        assert (
-            subject.affected_projects(
-                [".github/workflows/build.yml"], [".github/workflows/*.yml"]
-            )
-            == everything
-        )
+        assert selector.select(PurePosixPath("tools/ci"), None, since="main") == []
+        with pytest.raises(SelectionError, match="no projects at nowhere"):
+            selector.select(PurePosixPath("nowhere"), None, since="main")
 
     def test_run_announces_and_runs_each_suites_commands_in_its_project_dir(
         self, subject, mock_python, tmp_path, caplog
@@ -149,7 +85,7 @@ class TestSuiteRunner:
             kind=SuiteKind.PYTHON,
             groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit"))}),
         )
-        project = ProjectFactory.build(
+        project = TestProjectFactory.build(
             path=PurePosixPath(self.PY), suites=frozenset({suite})
         )
         mock_python.build_test_commands.return_value = [["sh", "-c", "pwd > ran.txt"]]
@@ -168,7 +104,7 @@ class TestSuiteRunner:
         project_dir = tmp_path / self.PY
         project_dir.mkdir(parents=True)
         suite = SuiteFactory.build(kind=SuiteKind.PYTHON)
-        project = ProjectFactory.build(
+        project = TestProjectFactory.build(
             path=PurePosixPath(self.PY), suites=frozenset({suite})
         )
         mock_python.build_test_commands.return_value = [

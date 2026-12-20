@@ -18,7 +18,7 @@ from ci.adapters import CommandResult
 from ci.containers import Container
 from ci.docker import ClusterUnreachable, Docker
 from ci.ports import CommandRunner
-from ci.stackstate import Service
+from ci.stackstate import ServiceState
 
 
 def _lines(*objects: dict[str, str]) -> CommandResult:
@@ -116,7 +116,7 @@ class TestDocker:
         ]
         actual = subject.services()
         assert len(actual) == 1
-        assert actual[0] == Service.from_row(
+        assert actual[0] == ServiceState.from_row(
             name="authentik_server", replicas="1/1", stack="authentik", update="none"
         )
 

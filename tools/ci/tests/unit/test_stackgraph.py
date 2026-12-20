@@ -8,18 +8,11 @@ would read the tree goes through an in-memory filesystem.
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
-from unittest.mock import Mock
-
 import pytest
-from conftest import ROOT, TRAEFIK_LABEL, make_stack
-from fsspec import AbstractFileSystem
+from conftest import DECLARED, ROOT, TRAEFIK_LABEL, make_stack
 
-from ci.git import Git
+from ci.catalog import Stack, UnresolvedGraph
 from ci.stackgraph import (
-    Stack,
-    StackTree,
-    UnresolvedGraph,
     declared_edges,
     deploy_order,
     required_by,
@@ -32,13 +25,7 @@ ROUTED = {
     "paperless": ["reverse-proxy", "authentik"],
 }
 
-DECLARED = "x-homelab:\n    requires: [reverse-proxy]\n" + TRAEFIK_LABEL
 CYCLE = {"authentik": ["paperless"], "paperless": ["authentik"], "komga": ["authentik"]}
-
-
-def compose(**stacks: str) -> dict[str, str]:
-    """Seed a fake tree: stack name -> compose text, all under stacks/apps/."""
-    return {f"stacks/apps/{name}/docker-compose.yml": text for name, text in stacks.items()}
 
 
 def test_deploy_order_orders_every_stack_after_its_dependencies():
@@ -149,7 +136,7 @@ class TestStack:
     """`Stack` — what a compose file gives away about its own dependencies."""
 
     def _stack(self, name: str, text: str, requires: tuple[str, ...] = ()) -> Stack:
-        return Stack(name, ROOT / name / "docker-compose.yml", text, requires)
+        return Stack(name, ROOT / name / "docker-compose.yml", text, requires, ())
 
     def test_a_traefik_router_implies_the_reverse_proxy(self):
         assert make_stack("paperless", TRAEFIK_LABEL).inferred == {"reverse-proxy"}
@@ -180,98 +167,12 @@ class TestStack:
         assert stack.undeclared == {"authentik"}
 
 
-class TestStackTree:
-    """`StackTree` — reading and validating the declarations off the filesystem."""
-
-    @pytest.fixture
-    def git(self) -> Mock:
-        return Mock(spec=Git)
-
-    @pytest.fixture
-    def subject(self, filesystem, git):
-        return StackTree(filesystem, git, ROOT)
-
-    def test_reads_the_declared_requires(self, subject, filesystem):
-        self._seed(filesystem, paperless=DECLARED)
-        assert subject.stacks()["paperless"].requires == ("reverse-proxy",)
-
-    def test_a_stack_declaring_nothing_has_no_requires(self, subject, filesystem):
-        self._seed(filesystem, flaresolverr="services:\n    a:\n        image: x\n")
-        assert subject.stacks()["flaresolverr"].requires == ()
-
-    def test_reads_both_stack_roots(self, subject, filesystem):
-        filesystem.pipe_file(f"{ROOT}/stacks/monitoring/docker-compose.yml", DECLARED.encode())
-        filesystem.pipe_file(
-            f"{ROOT}/stacks/apps/paperless/docker-compose.yml", DECLARED.encode()
-        )
-        assert set(subject.stacks()) == {"monitoring", "paperless"}
-
-    def test_without_untracked_keeps_only_the_stacks_git_tracks(self, subject, filesystem, git):
-        self._seed(filesystem, paperless=DECLARED, companion=DECLARED)
-        git.tracked_files.return_value = {
-            PurePosixPath("README.md"),
-            PurePosixPath("stacks/apps/paperless/docker-compose.yml"),
-        }
-
-        assert set(subject.stacks(include_untracked=False)) == {"paperless"}
-
-    def test_without_untracked_never_reads_a_stack_git_does_not_track(
-        self, subject, filesystem, git
-    ):
-        self._seed(filesystem, paperless=DECLARED, companion="services: [unclosed\n")
-        git.tracked_files.return_value = {PurePosixPath("stacks/apps/paperless/docker-compose.yml")}
-        filesystem.read_text = Mock(wraps=filesystem.read_text)
-
-        subject.stacks(include_untracked=False)
-
-        filesystem.read_text.assert_called_once_with(
-            f"{ROOT}/stacks/apps/paperless/docker-compose.yml"
-        )
-
-    def test_each_compose_file_is_read_exactly_once(self, subject, filesystem):
-        self._seed(filesystem, paperless=DECLARED, komga=DECLARED, kopia=DECLARED)
-        filesystem.read_text = Mock(wraps=filesystem.read_text)
-        subject.stacks()
-        reads = [c.args[0] for c in filesystem.read_text.call_args_list]
-        assert sorted(reads) == sorted(set(reads))
-        assert len(reads) == 3
-
-    def test_a_name_used_in_both_roots_fails_rather_than_shadowing(self, subject, filesystem):
-        filesystem.pipe_file(f"{ROOT}/stacks/dns/docker-compose.yml", DECLARED.encode())
-        filesystem.pipe_file(f"{ROOT}/stacks/apps/dns/docker-compose.yml", DECLARED.encode())
-        with pytest.raises(UnresolvedGraph, match="two stacks named dns"):
-            subject.stacks()
-
-    @pytest.mark.parametrize(
-        "text, expected",
-        [
-            ("x-homelab:\n    requires: reverse-proxy\nservices: {}\n", "must be a list"),
-            ("x-homelab:\n    requires: [{a: b}]\nservices: {}\n", "must be stack names"),
-            ("x-homelab: [reverse-proxy]\nservices: {}\n", "must be a mapping"),
-            ("services: [\n  unclosed\n", "not valid YAML"),
-            ("- just\n- a list\n", "not a mapping"),
-        ],
-    )
-    def test_a_malformed_declaration_fails_naming_the_stack_and_the_problem(
-        self, subject, filesystem, text, expected
-    ):
-        self._seed(filesystem, paperless=text)
-        with pytest.raises(UnresolvedGraph) as exc:
-            subject.stacks()
-        assert str(exc.value).startswith("paperless: ")
-        assert expected in str(exc.value)
-
-    def _seed(self, filesystem: AbstractFileSystem, **stacks: str) -> None:
-        for rel, text in compose(**stacks).items():
-            filesystem.pipe_file(f"{ROOT}/{rel}", text.encode())
-
-
 class TestThisRepo:
     """The declarations in the tree itself, against the real filesystem."""
 
     @pytest.fixture
     def stacks(self, repo_container) -> dict[str, Stack]:
-        return repo_container.stack_tree().stacks()
+        return repo_container.stack_catalog().stacks()
 
     def test_every_stack_in_the_tree_resolves_in_dependency_order(self, stacks):
         edges = declared_edges(stacks)

@@ -1,10 +1,10 @@
 """The invariants every stack in the tree must hold — the `ci check-stacks` verdict.
 
-Three rules today: the ``x-homelab`` declarations resolve and are complete,
-every stack declares a healthcheck, and the ratchet exempting the stacks that
-predate that rule names only stacks that still need exempting. They share a
-command because they share a question — is this tree deployable — and a tree
-read once answers all three.
+Four rules today: the ``x-homelab`` declarations resolve and are complete,
+every stack declares a healthcheck, the ratchet exempting the stacks that
+predate that rule names only stacks that still need exempting, and every image
+built here has its Dockerfile in the commit. They share a command because they
+share a question — is this tree deployable — and a tree read once answers all four.
 
 Convergence is what makes the second rule matter: the deploy waits for each
 stack to converge before starting the next, and Swarm calls a task ``running``
@@ -17,12 +17,14 @@ docs/architecture/overview.md, "What converged means".
 from __future__ import annotations
 
 import logging
-from pathlib import Path
+from collections.abc import Collection
+from pathlib import Path, PurePosixPath
 
 import yaml
 
 from fsspec import AbstractFileSystem
-from ci.stackgraph import Stack, UnresolvedGraph, declared_edges, deploy_order, undeclared
+from ci.catalog import Stack, UnresolvedGraph, buildable
+from ci.stackgraph import declared_edges, deploy_order, undeclared
 
 log = logging.getLogger(__name__)
 
@@ -47,8 +49,20 @@ def load_ratchet(filesystem: AbstractFileSystem, repo_root: str | Path = ".") ->
     )
 
 
-def check_stacks(stacks: dict[str, Stack], without_healthcheck: frozenset[str]) -> int:
-    """Every invariant over these stacks. Non-zero names what failed."""
+def check_stacks(
+    stacks: dict[str, Stack],
+    without_healthcheck: frozenset[str],
+    *,
+    tracked: Collection[PurePosixPath],
+) -> int:
+    """Every invariant over these stacks. Non-zero names what failed.
+
+    Args:
+        stacks: The stacks to judge.
+        without_healthcheck: Stacks exempt from needing a healthcheck (the ratchet).
+        tracked: The Dockerfiles git tracks; an image whose Dockerfile is not
+            among them cannot be built from the commit.
+    """
     try:
         deploy_order(declared_edges(stacks))
     except UnresolvedGraph as exc:
@@ -59,6 +73,7 @@ def check_stacks(stacks: dict[str, Stack], without_healthcheck: frozenset[str]) 
         _report_undeclared(stacks)
         | _report_bare(stacks, without_healthcheck)
         | _report_stale_ratchet(stacks, without_healthcheck)
+        | _report_missing_builds(stacks, tracked)
     )
     if problems:
         return 1
@@ -97,4 +112,18 @@ def _report_stale_ratchet(stacks: dict[str, Stack], exempt: frozenset[str]) -> b
     log.error("✗ %s names stacks that no longer need exempting — delete them:", RATCHET_FILE)
     for name in stale:
         log.error("    %s", name)
+    return True
+
+
+def _report_missing_builds(stacks: dict[str, Stack], tracked: Collection[PurePosixPath]) -> bool:
+    missing = sorted(
+        (service.name, build.dockerfile_path)
+        for service, build in buildable(stacks)
+        if PurePosixPath(build.dockerfile_path) not in tracked
+    )
+    if not missing:
+        return False
+    log.error("✗ images built from a Dockerfile that is not in the commit:")
+    for name, dockerfile in missing:
+        log.error("    %s: %s", name, dockerfile)
     return True

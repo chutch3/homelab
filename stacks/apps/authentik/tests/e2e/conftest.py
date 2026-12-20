@@ -25,7 +25,7 @@ from e2e.environment.images import OUTPOST_IMAGE, SERVER_IMAGE, TRAEFIK_IMAGE
 
 HERE = Path(__file__).resolve().parent
 ENVIRONMENT = HERE / "environment"
-APP_ROOT = HERE.parents[2]
+APP_ROOT = HERE.parents[1]
 BLUEPRINT = APP_ROOT / "blueprints/forward-auth-applications.yaml"
 RESOURCE_LABEL = "io.homelab.authentik-test"
 

@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import logging
 from pathlib import PurePosixPath
-from unittest.mock import create_autospec
 
 import pytest
-from factories import ProjectFactory, SuiteFactory
+from conftest import paths
+from factories import SuiteFactory, TestProjectFactory
 
-from ci.git import Git, GitError
-from ci.models import SuiteKind, TestGroup, Tier
-from ci.testing import filters
+from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.filters import (
     SelectionError,
     by_changes,
@@ -19,18 +16,18 @@ from ci.testing.filters import (
 
 
 def test_by_path_without_a_path_or_with_dot_keeps_every_project():
-    projects = ProjectFactory.batch(3)
+    projects = TestProjectFactory.batch(3)
 
     assert by_path(projects, None) == projects
     assert by_path(projects, PurePosixPath(".")) == projects
 
 
 def test_by_path_with_a_directory_above_projects_keeps_the_projects_under_it():
-    warden = ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
-    backend = ProjectFactory.build(
+    warden = TestProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
+    backend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend")
     )
-    frontend = ProjectFactory.build(
+    frontend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/frontend")
     )
 
@@ -52,10 +49,10 @@ def test_by_path_with_a_directory_above_projects_keeps_the_projects_under_it():
 
 def test_by_path_raises_for_a_path_inside_a_project():
     """takeout-manager's manager/ is a Python service with its Vue frontend inside it."""
-    manager = ProjectFactory.build(
+    manager = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/takeout-manager/manager")
     )
-    frontend = ProjectFactory.build(
+    frontend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/takeout-manager/manager/frontend")
     )
 
@@ -69,8 +66,8 @@ def test_by_path_raises_for_a_path_inside_a_project():
 
 
 def test_by_path_raises_when_no_project_is_at_under_or_around_the_path():
-    warden = ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
-    backend = ProjectFactory.build(
+    warden = TestProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
+    backend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend")
     )
     projects = [warden, backend]
@@ -82,8 +79,8 @@ def test_by_path_raises_when_no_project_is_at_under_or_around_the_path():
 
 
 def test_by_path_to_a_project_selects_only_that_project():
-    warden = ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
-    backend = ProjectFactory.build(
+    warden = TestProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
+    backend = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend")
     )
 
@@ -93,7 +90,7 @@ def test_by_path_to_a_project_selects_only_that_project():
 
 
 def test_by_tier_without_a_tier_keeps_unit_and_integration_but_not_e2e():
-    warden = ProjectFactory.build(
+    warden = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/warden/app"),
         suites=frozenset(
             {
@@ -132,7 +129,7 @@ def test_by_tier_drops_a_suite_left_with_no_tiers():
     js = SuiteFactory.build(
         kind=SuiteKind.JS, groups=frozenset({TestGroup(Tier.UNIT, None)})
     )
-    project = ProjectFactory.build(suites=frozenset({python, js}))
+    project = TestProjectFactory.build(suites=frozenset({python, js}))
 
     [selected] = by_tier([project], None)
 
@@ -140,7 +137,7 @@ def test_by_tier_drops_a_suite_left_with_no_tiers():
 
 
 def test_by_tier_drops_a_project_left_with_no_suites():
-    e2e_only = ProjectFactory.build(
+    e2e_only = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/warden/app"),
         suites=frozenset(
             {
@@ -150,7 +147,7 @@ def test_by_tier_drops_a_project_left_with_no_suites():
             }
         ),
     )
-    unit = ProjectFactory.build(
+    unit = TestProjectFactory.build(
         path=PurePosixPath("stacks/apps/disktracker/backend"),
         suites=frozenset(
             {
@@ -178,7 +175,7 @@ def test_by_tier_without_a_tier_keeps_only_a_suites_untiered_group():
             }
         ),
     )
-    project = ProjectFactory.build(suites=frozenset({js}))
+    project = TestProjectFactory.build(suites=frozenset({js}))
 
     [selected] = by_tier([project], None)
 
@@ -199,7 +196,7 @@ def test_by_tier_with_a_tier_keeps_only_that_tier_and_skips_untiered_suites():
     untiered = SuiteFactory.build(
         kind=SuiteKind.PYTHON, groups=frozenset({TestGroup(None, None)})
     )
-    project = ProjectFactory.build(suites=frozenset({js, untiered}))
+    project = TestProjectFactory.build(suites=frozenset({js, untiered}))
 
     [selected] = by_tier([project], Tier.UNIT)
 
@@ -223,7 +220,7 @@ def test_by_tier_with_e2e_keeps_only_e2e():
             }
         ),
     )
-    project = ProjectFactory.build(suites=frozenset({python}))
+    project = TestProjectFactory.build(suites=frozenset({python}))
 
     [selected] = by_tier([project], Tier.E2E)
 
@@ -236,100 +233,42 @@ def test_by_tier_with_e2e_keeps_only_e2e():
     )
 
 
-@pytest.fixture
-def mock_git():
-    return create_autospec(Git, instance=True)
+def test_by_changes_without_changes_keeps_every_project():
+    projects = at("stacks/apps/warden/app", "tools/ci")
+    assert by_changes(projects, None) == projects
 
 
-@pytest.fixture
-def wired_container(container, mock_git):
-    """The container wired into the filters, so ``Provide["git"]`` resolves."""
-    container.wire(modules=[filters])
-    with container.override_providers(git=mock_git):
-        yield container
-    container.unwire()
+def test_by_changes_keeps_only_projects_owning_a_changed_file():
+    warden, backend = at("stacks/apps/warden/app", "stacks/apps/disktracker/backend")
+    changed = paths("stacks/apps/warden/app/src/warden/quota.py", "README.md")
+    assert by_changes([warden, backend], changed) == [warden]
 
 
-def test_by_changes_keeps_only_projects_with_a_changed_file(wired_container, mock_git):
-    warden = ProjectFactory.build(path=PurePosixPath("stacks/apps/warden/app"))
-    backend = ProjectFactory.build(
-        path=PurePosixPath("stacks/apps/disktracker/backend")
+def test_by_changes_keeps_every_project_whose_folder_holds_a_changed_file():
+    """A frontend change also runs the service it sits inside, but not a sibling."""
+    manager, frontend, worker = at(
+        "stacks/apps/takeout-manager/manager",
+        "stacks/apps/takeout-manager/manager/frontend",
+        "stacks/apps/takeout-manager/manager/worker",
     )
-    mock_git.changed_since.return_value = [
-        PurePosixPath("stacks/apps/warden/app/src/warden/quota.py"),
-        PurePosixPath("README.md"),
-    ]
-
-    selected = by_changes([warden, backend], "origin/main")
-
-    assert selected == [warden]
-    mock_git.changed_since.assert_called_once_with("origin/main")
+    changed = paths("stacks/apps/takeout-manager/manager/frontend/src/App.vue")
+    assert by_changes([manager, frontend, worker], changed) == [manager, frontend]
 
 
-def test_by_changes_in_a_nested_project_selects_only_the_innermost_project(
-    wired_container, mock_git
-):
-    """A frontend change shouldn't run the Python service it sits inside."""
-    manager = ProjectFactory.build(
-        path=PurePosixPath("stacks/apps/takeout-manager/manager")
-    )
-    frontend = ProjectFactory.build(
-        path=PurePosixPath("stacks/apps/takeout-manager/manager/frontend")
-    )
-    mock_git.changed_since.return_value = [
-        PurePosixPath("stacks/apps/takeout-manager/manager/frontend/src/App.vue")
-    ]
-
-    selected = by_changes([manager, frontend], "origin/main")
-
-    assert selected == [frontend]
+def test_by_changes_does_not_count_a_shared_prefix_as_a_directory():
+    assert by_changes(at("a/warden"), paths("a/warden-other/x.py")) == []
 
 
-def test_by_changes_keeps_every_project_when_git_cannot_diff(
-    wired_container, mock_git, caplog
-):
-    projects = ProjectFactory.batch(3)
-    mock_git.changed_since.side_effect = GitError(
-        "origin/main has no history in common with HEAD", 1
-    )
-
-    with caplog.at_level(logging.INFO):
-        selected = by_changes(projects, "origin/main")
-
-    assert selected == projects
-    [record] = caplog.records
-    assert record.levelno == logging.INFO
-    assert "no history in common" in record.getMessage()
+def test_by_changes_with_nothing_changed_keeps_none():
+    assert by_changes(at("stacks/apps/warden/app"), []) == []
 
 
-def test_by_changes_keeps_every_project_for_a_branchs_first_push(
-    wired_container, mock_git
-):
-    """On a new branch's first push, GitHub's ``before`` SHA is all zeros."""
-    projects = ProjectFactory.batch(3)
-
-    selected = by_changes(projects, "0" * 40)
-
-    assert selected == projects
-    mock_git.changed_since.assert_not_called()
+def test_by_changes_keeps_project_order_whatever_order_changes_arrive():
+    projects = at("a/app", "b/app", "c/app")
+    changed = paths("c/app/main.py", "a/app/main.py", "b/app/main.py")
+    assert by_changes(projects, changed) == projects
 
 
-def test_by_changes_without_a_ref_keeps_every_project(wired_container, mock_git):
-    projects = ProjectFactory.batch(3)
-
-    selected = by_changes(projects, None)
-
-    assert selected == projects
-    mock_git.changed_since.assert_not_called()
-
-
-def test_by_changes_returns_projects_in_path_order(wired_container, mock_git):
-    projects = [
-        ProjectFactory.build(path=PurePosixPath(f"stacks/apps/app{n}/app"))
-        for n in range(20)
-    ]
-    mock_git.changed_since.return_value = [
-        PurePosixPath(f"{project.path}/main.py") for project in reversed(projects)
-    ]
-
-    assert by_changes(projects, "origin/main") == projects
+def at(*dirs: str) -> list[TestProject]:
+    """A project in each directory, in the order given."""
+    return [TestProjectFactory.build(path=PurePosixPath(d)) for d in dirs]

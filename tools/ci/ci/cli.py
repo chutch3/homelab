@@ -10,28 +10,39 @@ from pathlib import PurePosixPath
 
 from dependency_injector.wiring import Provide, inject
 
-from ci.affected import UnitCatalog
 from ci.apptests import SuiteRunner
 from ci.containers import Container
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
-from ci.git import GitError
+from ci.git import Git, GitError
 from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
-from ci.stackgraph import StackTree, UnresolvedGraph
+from ci.catalog import Build, Service, StackCatalog, UnresolvedGraph, buildable
 from ci.testing.filters import SelectionError
 
 log = logging.getLogger(__name__)
 
 
+def matrix_entry(service: Service, build: Build) -> dict[str, str | None]:
+    """The build-matrix entry the workflow reads for one service."""
+    return {
+        "service": service.name,
+        "image_name": service.image_name,
+        "context": build.context,
+        "dockerfile": build.dockerfile,
+        "compose_file": build.compose_file,
+        "stack_dir": build.stack_dir,
+    }
+
+
 @inject
 def _cmd_affected(
     args: argparse.Namespace,
-    catalog: UnitCatalog = Provide[Container.catalog],
+    catalog: StackCatalog = Provide[Container.stack_catalog],
 ) -> int:
-    changed = args.files or [line.strip() for line in sys.stdin if line.strip()]
-    print(json.dumps(catalog.matrix(changed, args.all_if_changed)))
+    images = catalog.images(since=args.since, all_if_changed=args.all_if_changed)
+    print(json.dumps([matrix_entry(service, build) for service, build in images]))
     return 0
 
 
@@ -41,10 +52,15 @@ def _cmd_test(
     suite_runner: SuiteRunner = Provide[Container.suite_runner],
 ) -> int:
     try:
-        projects = suite_runner.select(path=args.path, since=args.since, tier=args.tier)
+        projects = suite_runner.select(
+            args.path, args.tier, since=args.since, all_if_changed=args.all_if_changed
+        )
     except SelectionError as error:
         log.error("error: %s", error)
         return 1
+    if args.list:
+        print(json.dumps([{"project": str(project.path)} for project in projects]))
+        return 0
     return suite_runner.run(
         projects,
         python_opts=args.python_opts,
@@ -54,23 +70,12 @@ def _cmd_test(
 
 
 @inject
-def _cmd_projects(
-    args: argparse.Namespace,
-    suite_runner: SuiteRunner = Provide[Container.suite_runner],
-) -> int:
-    changed = args.files or [line.strip() for line in sys.stdin if line.strip()]
-    affected = suite_runner.affected_projects(changed, args.all_if_changed)
-    print(json.dumps([{"project": str(project.path)} for project in affected]))
-    return 0
-
-
-@inject
 def _cmd_images(
     args: argparse.Namespace,
-    catalog: UnitCatalog = Provide[Container.catalog],
+    catalog: StackCatalog = Provide[Container.stack_catalog],
 ) -> int:
-    for image in catalog.image_names():
-        print(image)
+    for name in sorted({service.image_name for service, _ in catalog.images()}):
+        print(name)
     return 0
 
 
@@ -102,15 +107,14 @@ def _cmd_plan(
 @inject
 def _cmd_check_stacks(
     args: argparse.Namespace,
-    tree: StackTree = Provide[Container.stack_tree],
+    catalog: StackCatalog = Provide[Container.stack_catalog],
     ratchet: frozenset[str] = Provide[Container.ratchet],
+    git: Git = Provide[Container.git],
 ) -> int:
-    try:
-        stacks = tree.stacks(include_untracked=False)
-    except (UnresolvedGraph, GitError) as error:
-        log.error("✗ %s", error)
-        return 1
-    return check_stacks(stacks, ratchet)
+    stacks = catalog.stacks(include_untracked=False)
+    dockerfiles = [build.dockerfile_path for _, build in buildable(stacks)]
+    tracked = git.locate(dockerfiles, include_untracked=False)
+    return check_stacks(stacks, ratchet, tracked=frozenset(tracked))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -122,23 +126,31 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo-root", default=".", type=os.path.abspath)
 
-    by_change = argparse.ArgumentParser(add_help=False)
-    by_change.add_argument("files", nargs="*")
-    by_change.add_argument(
+    changes = argparse.ArgumentParser(add_help=False)
+    changes.add_argument(
+        "--since",
+        default=None,
+        metavar="REF",
+        help="only what changed since this git ref (committed since its merge-base with HEAD, "
+        "plus uncommitted and untracked files); omit for everything",
+    )
+    changes.add_argument(
         "--all-if-changed",
         action="append",
         default=[],
         metavar="GLOB",
-        help="select everything if any changed file matches GLOB (repeatable)",
+        help="treat everything as changed if a changed file matches GLOB (repeatable)",
     )
 
     aff = sub.add_parser(
-        "affected", parents=[common, by_change], help="print the affected build matrix as JSON"
+        "affected", parents=[common, changes], help="print the affected build matrix as JSON"
     )
     aff.set_defaults(func=_cmd_affected)
 
     test = sub.add_parser(
-        "test", parents=[common], help="run app pytest suites by tier"
+        "test",
+        parents=[common, changes],
+        help="run (or --list) the projects' Python and JS test suites",
     )
     test.add_argument(
         "path",
@@ -152,14 +164,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--tier", default=None, type=Tier, choices=[t.value for t in Tier]
     )
     test.add_argument(
-        "--since",
-        default=None,
-        metavar="REF",
-        help="only projects with changes since this git ref "
-        "(committed since its merge-base with HEAD, plus uncommitted and untracked files)",
-    )
-
-    test.add_argument(
         "--python-opts",
         default="",
         metavar='"OPTS"',
@@ -171,14 +175,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='"OPTS"',
         help='extra arguments passed to the npm test script, e.g. --js-opts="--bail" (use the = form)',
     )
-    test.set_defaults(func=_cmd_test)
-
-    proj = sub.add_parser(
-        "projects",
-        parents=[common, by_change],
-        help="print the test projects a change affects, as JSON",
+    test.add_argument(
+        "--list",
+        action="store_true",
+        help="print the selected projects as JSON instead of running them",
     )
-    proj.set_defaults(func=_cmd_projects)
+    test.set_defaults(func=_cmd_test)
 
     images = sub.add_parser(
         "images",
@@ -229,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     checks = sub.add_parser(
         "check-stacks",
         parents=[common],
-        help="the tree's invariants: declarations and healthchecks",
+        help="the tree's invariants: declarations, healthchecks and Dockerfiles in the commit",
     )
     checks.set_defaults(func=_cmd_check_stacks)
     return parser
@@ -250,7 +252,11 @@ def main(container: Container | None = None) -> int:
     args = build_parser().parse_args()
     initialize_container(container, repo_root=args.repo_root)
     func: Callable[[argparse.Namespace], int] = args.func
-    return func(args)
+    try:
+        return func(args)
+    except (UnresolvedGraph, GitError) as error:
+        log.error("✗ %s", error)
+        return 1
 
 
 if __name__ == "__main__":

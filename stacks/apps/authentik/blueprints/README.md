@@ -3,7 +3,7 @@
 The [blueprint](forward-auth-applications.yaml) grants TVs access to Build Monitor and
 agents access to SearXNG through the existing Proxy Outpost. People keep their usual login.
 
-[Run the checks](../checks/README.md) · [Add agents](#agent-access) · [Initial deployment](#deployment) · [Roll back](#rollback)
+[Run the checks](../tests/README.md) · [Add agents](#agent-access) · [Initial deployment](#deployment) · [Roll back](#rollback)
 
 > [!CAUTION]
 > Never mix `forward_domain` and `forward_single` providers on one outpost.
@@ -177,5 +177,5 @@ the YAML alone cannot undo database changes.
 
 ## Testing
 
-Run `uv run ci test stacks/apps/authentik/checks` from the repository root.
-Follow the [test guide](../checks/README.md) to rehearse the migration in Docker before rollout.
+Run `uv run ci test stacks/apps/authentik` from the repository root.
+Follow the [test guide](../tests/README.md) to rehearse the migration in Docker before rollout.

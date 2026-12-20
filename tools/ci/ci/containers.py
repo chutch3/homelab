@@ -4,15 +4,14 @@ from dependency_injector import containers, providers
 from fsspec.implementations.local import LocalFileSystem
 
 from ci.adapters import Subprocess, SystemClock
-from ci.affected import UnitCatalog
 from ci.apptests import SuiteRunner
+from ci.catalog import BuildFactory, ServiceFactory, StackCatalog, StackFactory
 from ci.deploy import DeployPlanner
 from ci.docker import Docker
 from ci.gc import RegistryGc
 from ci.git import Git
 from ci.idempotence import IdempotenceCheck
 from ci.stackcheck import load_ratchet
-from ci.stackgraph import StackTree
 from ci.testing.inventory import Inventory
 from ci.testing.language import JsLanguage, PythonLanguage
 
@@ -24,11 +23,19 @@ class Container(containers.DeclarativeContainer):
     commands = providers.Singleton(Subprocess)
     clock = providers.Singleton(SystemClock)
 
-    catalog = providers.Factory(
-        UnitCatalog, filesystem=filesystem, repo_root=config.repo_root
-    )
-
     git = providers.Singleton(Git, repo_root=config.repo_root)
+    build_factory = providers.Singleton(BuildFactory)
+    service_factory = providers.Singleton(ServiceFactory, builds=build_factory)
+    stack_factory = providers.Singleton(
+        StackFactory, services=service_factory, repo_root=config.repo_root
+    )
+    stack_catalog = providers.Singleton(
+        StackCatalog,
+        filesystem=filesystem,
+        git=git,
+        stacks=stack_factory,
+        repo_root=config.repo_root,
+    )
 
     python_language = providers.Factory(PythonLanguage, filesystem=filesystem)
     js_language = providers.Factory(JsLanguage, filesystem=filesystem)
@@ -41,21 +48,18 @@ class Container(containers.DeclarativeContainer):
 
     suite_runner = providers.Factory(
         SuiteRunner,
-        catalog=catalog,
+        git=git,
         inventory=inventory,
         languages=languages,
         repo_root=config.repo_root,
     )
     registry_gc = providers.Factory(
-        RegistryGc, catalog=catalog, commands=commands, clock=clock
+        RegistryGc, catalog=stack_catalog, commands=commands, clock=clock
     )
     idempotence = providers.Factory(IdempotenceCheck, commands=commands)
 
-    stack_tree = providers.Singleton(
-        StackTree, filesystem=filesystem, git=git, repo_root=config.repo_root
-    )
     ratchet = providers.Factory(
         load_ratchet, filesystem=filesystem, repo_root=config.repo_root
     )
     docker = providers.Singleton(Docker, commands=commands)
-    planner = providers.Factory(DeployPlanner, tree=stack_tree, docker=docker)
+    planner = providers.Factory(DeployPlanner, catalog=stack_catalog, docker=docker)

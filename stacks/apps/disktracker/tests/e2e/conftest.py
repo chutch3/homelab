@@ -1,6 +1,7 @@
 import os
 import socket
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,6 +17,25 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from sqlalchemy.engine import URL
 from testcontainers.community.postgres import PostgresContainer
+
+STACK = Path(__file__).parents[2]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def frontend_dependencies() -> None:
+    """Install the frontend's packages, which the dev server runs from, when they are missing."""
+    if not (STACK / "frontend" / "node_modules").is_dir():
+        subprocess.run(["npm", "ci"], cwd=STACK / "frontend", check=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def browser_installed() -> None:
+    """Install Chromium and its system libraries on a CI runner, which starts without them."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"],
+            check=True,
+        )
 
 
 @pytest.fixture(scope="session")
@@ -47,7 +67,7 @@ def database_url(database_admin_url: str) -> Iterator[str]:
         database=database_name,
     ).render_as_string(hide_password=False)
     try:
-        config = Config(str(Path(__file__).parents[2] / "backend" / "alembic.ini"))
+        config = Config(str(STACK / "backend" / "alembic.ini"))
         config.attributes["database_url"] = url
         command.upgrade(config, "head")
         yield url
@@ -63,8 +83,7 @@ def application_url(
     database_url: str, tmp_path: Path, request: pytest.FixtureRequest
 ) -> Iterator[str]:
     """Run both application servers against this test's disposable database."""
-    root = Path(__file__).parents[2]
-    backend, frontend = root / "backend", root / "frontend"
+    backend, frontend = STACK / "backend", STACK / "frontend"
     processes: list[subprocess.Popen] = []
     ports = []
     for _ in range(2):
@@ -86,7 +105,9 @@ def application_url(
                 (
                     backend,
                     [
-                        ".venv/bin/uvicorn",
+                        sys.executable,
+                        "-m",
+                        "uvicorn",
                         "disktracker.main:app",
                         "--host",
                         "127.0.0.1",
