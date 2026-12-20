@@ -11,7 +11,7 @@ from ci.gc import RegistryGc
 from ci.git import Git
 from ci.idempotence import IdempotenceCheck
 from ci.stackcheck import load_ratchet
-from ci.catalog import StackCatalog
+from ci.catalog import BuildFactory, ServiceFactory, StackCatalog, StackFactory
 from ci.testing.inventory import Inventory
 from ci.testing.language import JsLanguage, PythonLanguage
 
@@ -24,8 +24,17 @@ class Container(containers.DeclarativeContainer):
     clock = providers.Singleton(SystemClock)
 
     git = providers.Singleton(Git, repo_root=config.repo_root)
+    build_factory = providers.Factory(BuildFactory)
+    service_factory = providers.Factory(ServiceFactory, builds=build_factory)
+    stack_factory = providers.Factory(
+        StackFactory, services=service_factory, repo_root=config.repo_root
+    )
     stack_catalog = providers.Singleton(
-        StackCatalog, filesystem=filesystem, git=git, repo_root=config.repo_root
+        StackCatalog,
+        filesystem=filesystem,
+        git=git,
+        stacks=stack_factory,
+        repo_root=config.repo_root,
     )
 
     python_language = providers.Factory(PythonLanguage, filesystem=filesystem)

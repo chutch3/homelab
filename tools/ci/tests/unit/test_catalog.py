@@ -7,7 +7,7 @@ import pytest
 from conftest import BARE, DECLARED, ROOT, built_here, paths
 from fsspec import AbstractFileSystem
 
-from ci.catalog import Build, Service, StackCatalog, UnresolvedGraph
+from ci.catalog import Build, Service, UnresolvedGraph
 
 DEVBOX = (
     "services:\n  {name}:\n    image: ghcr.io/ns/homelab-devbox:1.2.0\n"
@@ -21,8 +21,9 @@ class TestStackCatalog:
     """`StackCatalog` — reading and validating the declarations off the filesystem."""
 
     @pytest.fixture
-    def subject(self, filesystem, memory_git):
-        return StackCatalog(filesystem, memory_git, ROOT)
+    def subject(self, container, memory_git):
+        with container.override_providers(git=memory_git):
+            yield container.stack_catalog()
 
     def test_reads_the_declared_requires(self, subject, filesystem):
         self._seed(filesystem, paperless=DECLARED)

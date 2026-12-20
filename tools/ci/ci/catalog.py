@@ -4,7 +4,7 @@ import posixpath
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
@@ -106,21 +106,161 @@ def buildable(stacks: dict[str, Stack]) -> list[Built]:
     return [(s, s.build) for stack in stacks.values() for s in stack.services if s.build]
 
 
+class BuildFactory:
+    """Reads a service's ``build:`` and ``x-homelab.watch`` into a Build."""
+
+    def create(self, service: str, spec: dict[str, Any], compose_file: PurePosixPath) -> Build:
+        """Resolve a service's build to repo-relative paths.
+
+        Args:
+            service: The service's name, for error messages.
+            spec: The service's compose mapping; it has a ``build`` key.
+            compose_file: The repo-relative compose file declaring the service.
+
+        Returns:
+            The build, watching the whole stack directory unless it says otherwise.
+
+        Raises:
+            UnresolvedGraph: ``build`` is neither a context path nor a mapping.
+        """
+        build = spec["build"]
+        if isinstance(build, str) or build is None:
+            build = {"context": build or "."}
+        if not isinstance(build, dict):
+            raise UnresolvedGraph(
+                f"{compose_file.parent.name}: {service}: build must be a context path or a mapping"
+            )
+        stack_dir = compose_file.parent.as_posix()
+        watch = (spec.get("x-homelab") or {}).get("watch") or [f"{stack_dir}/**"]
+        return Build(
+            context=posixpath.normpath(posixpath.join(stack_dir, build.get("context", "."))),
+            dockerfile=build.get("dockerfile"),
+            watch=tuple(watch),
+            compose_file=compose_file.as_posix(),
+            stack_dir=stack_dir,
+        )
+
+
+class ServiceFactory:
+    """Reads one compose service into a Service."""
+
+    def __init__(self, builds: BuildFactory) -> None:
+        """Create a factory that hands each ``build:`` to ``builds``.
+
+        Args:
+            builds: Reads a service's build.
+        """
+        self._builds = builds
+
+    def create(self, name: str, spec: Any, compose_file: PurePosixPath) -> Service:
+        """Read a service's image, healthcheck and build.
+
+        Args:
+            name: The service's name.
+            spec: Its compose value; anything but a mapping counts as empty.
+            compose_file: The repo-relative compose file declaring it.
+
+        Returns:
+            The service, with a build only when it declares one.
+        """
+        spec = spec if isinstance(spec, dict) else {}
+        build = self._builds.create(name, spec, compose_file) if "build" in spec else None
+        return Service(name, spec.get("image", ""), build, healthcheck="healthcheck" in spec)
+
+
+class StackFactory:
+    """Reads one compose file into a Stack."""
+
+    def __init__(self, services: ServiceFactory, repo_root: str | Path = ".") -> None:
+        """Create a factory for one repository's stacks.
+
+        Args:
+            services: Reads each compose service.
+            repo_root: The repository compose files are made relative to.
+        """
+        self._services = services
+        self._root = Path(repo_root)
+
+    def create(self, path: Path, text: str) -> Stack:
+        """Read a stack from its compose file.
+
+        Args:
+            path: The compose file, under the repository root; its directory names the stack.
+            text: The compose file's contents.
+
+        Returns:
+            The stack, with its declared requires and its services.
+
+        Raises:
+            UnresolvedGraph: The file isn't a YAML mapping, or its services or
+                ``x-homelab`` are malformed.
+        """
+        name = path.parent.name
+        document = self._document(name, text)
+        specs = document.get("services") or {}
+        if not isinstance(specs, dict):
+            raise UnresolvedGraph(f"{name}: services must be a mapping")
+        compose_file = PurePosixPath(path.relative_to(self._root).as_posix())
+        services = tuple(
+            self._services.create(service, spec, compose_file) for service, spec in specs.items()
+        )
+        return Stack(name, path, text, self._requires(name, document), services)
+
+    def _document(self, name: str, text: str) -> dict[str, Any]:
+        """The compose file as a mapping."""
+        try:
+            document = yaml.safe_load(text) or {}
+        except yaml.YAMLError as exc:
+            raise UnresolvedGraph(f"{name}: compose file is not valid YAML: {exc}") from exc
+        if not isinstance(document, dict):
+            raise UnresolvedGraph(f"{name}: compose file is not a mapping")
+        return document
+
+    def _requires(self, name: str, document: dict[str, Any]) -> tuple[str, ...]:
+        """The validated ``x-homelab.requires``, or empty when none is declared.
+
+        The shape is also enforced by schemas/stack-manifest.schema.json at
+        commit time; repeating it keeps a hand-run check from resolving garbage.
+        """
+        manifest = document.get("x-homelab")
+        if manifest is None:
+            return ()
+        if not isinstance(manifest, dict):
+            raise UnresolvedGraph(
+                f"{name}: x-homelab must be a mapping, got {type(manifest).__name__}"
+            )
+        requires = manifest.get("requires", [])
+        if not isinstance(requires, list):
+            raise UnresolvedGraph(
+                f"{name}: x-homelab.requires must be a list of stack names, "
+                f"got {type(requires).__name__}"
+            )
+        if bad := [r for r in requires if not isinstance(r, str)]:
+            raise UnresolvedGraph(f"{name}: x-homelab.requires entries must be stack names: {bad}")
+        return tuple(requires)
+
+
 class StackCatalog:
-    """Reads the stacks from their compose files, each parsed once per call."""
+    """Finds the stacks' compose files and reads each one into a Stack, once per call."""
 
     def __init__(
-        self, filesystem: AbstractFileSystem, git: Git, repo_root: str | Path = "."
+        self,
+        filesystem: AbstractFileSystem,
+        git: Git,
+        stacks: StackFactory,
+        repo_root: str | Path = ".",
     ) -> None:
         """Create a catalog of one repository's stacks.
 
         Args:
-            filesystem: Where the compose files are found and read.
-            git: The repository, asked which files it tracks.
+            filesystem: Where the compose files are read.
+            git: The repository, asked which compose files it holds.
+            stacks: Reads each compose file into a stack.
             repo_root: The repository the stack roots are relative to.
         """
         self._fs = filesystem
         self._git = git
+        self._stacks = stacks
         self._root = Path(repo_root)
 
     def stacks(self, *, include_untracked: bool = True) -> dict[str, Stack]:
@@ -151,15 +291,7 @@ class StackCatalog:
                 raise UnresolvedGraph(
                     f"two stacks named {name}: {stacks[name].path} and {path}"
                 )
-            text = self._fs.read_text(str(path))
-            document = self._parsed(name, text)
-            stacks[name] = Stack(
-                name,
-                path,
-                text,
-                self._declared(name, document),
-                self._services(name, path, document),
-            )
+            stacks[name] = self._stacks.create(path, self._fs.read_text(str(path)))
         return stacks
 
     def images(
@@ -184,75 +316,3 @@ class StackCatalog:
         for service, build in built:
             images.setdefault(service.image_repository, (service, build))
         return list(images.values())
-
-    def _parsed(self, name: str, compose_text: str) -> dict[str, Any]:
-        """The compose file as a mapping."""
-        try:
-            document = yaml.safe_load(compose_text) or {}
-        except yaml.YAMLError as exc:
-            raise UnresolvedGraph(
-                f"{name}: compose file is not valid YAML: {exc}"
-            ) from exc
-        if not isinstance(document, dict):
-            raise UnresolvedGraph(f"{name}: compose file is not a mapping")
-        return document
-
-    def _services(
-        self, name: str, path: Path, document: dict[str, Any]
-    ) -> tuple[Service, ...]:
-        """Each service, with its build resolved to repo-relative paths."""
-        specs = document.get("services") or {}
-        if not isinstance(specs, dict):
-            raise UnresolvedGraph(f"{name}: services must be a mapping")
-        services = []
-        for service, spec in specs.items():
-            spec = spec if isinstance(spec, dict) else {}
-            build = None
-            if "build" in spec:
-                build = self._build(f"{name}: {service}", path, spec)
-            services.append(
-                Service(service, spec.get("image", ""), build, healthcheck="healthcheck" in spec)
-            )
-        return tuple(services)
-
-    def _build(self, where: str, path: Path, spec: dict[str, Any]) -> Build:
-        """A service's ``build:``, given as a context path or a mapping."""
-        build = spec["build"]
-        if isinstance(build, str) or build is None:
-            build = {"context": build or "."}
-        if not isinstance(build, dict):
-            raise UnresolvedGraph(f"{where}: build must be a context path or a mapping")
-        stack_dir = path.parent.relative_to(self._root).as_posix()
-        watch = (spec.get("x-homelab") or {}).get("watch") or [f"{stack_dir}/**"]
-        return Build(
-            context=posixpath.normpath(posixpath.join(stack_dir, build.get("context", "."))),
-            dockerfile=build.get("dockerfile"),
-            watch=tuple(watch),
-            compose_file=path.relative_to(self._root).as_posix(),
-            stack_dir=stack_dir,
-        )
-
-    def _declared(self, name: str, document: dict[str, Any]) -> tuple[str, ...]:
-        """The validated ``x-homelab.requires``, or empty when none is declared.
-
-        The shape is also enforced by schemas/stack-manifest.schema.json at
-        commit time; repeating it keeps a hand-run check from resolving garbage.
-        """
-        manifest = document.get("x-homelab")
-        if manifest is None:
-            return ()
-        if not isinstance(manifest, dict):
-            raise UnresolvedGraph(
-                f"{name}: x-homelab must be a mapping, got {type(manifest).__name__}"
-            )
-        requires = manifest.get("requires", [])
-        if not isinstance(requires, list):
-            raise UnresolvedGraph(
-                f"{name}: x-homelab.requires must be a list of stack names, "
-                f"got {type(requires).__name__}"
-            )
-        if bad := [r for r in requires if not isinstance(r, str)]:
-            raise UnresolvedGraph(
-                f"{name}: x-homelab.requires entries must be stack names: {bad}"
-            )
-        return tuple(requires)
