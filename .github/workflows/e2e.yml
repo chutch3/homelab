@@ -12,7 +12,6 @@ on:
     push:
         branches: [main]
         paths:
-            # Coarse on purpose: ci test --tier e2e --since picks the suites.
             - "stacks/**"
             - "tools/ci/**"
             - "ansible/**"
@@ -41,7 +40,6 @@ jobs:
               with:
                   node-version: "22"
 
-            # No base (a manual run), the null SHA, or a commit git can't find: every suite.
             - name: Run affected E2E suites
               env:
                   BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

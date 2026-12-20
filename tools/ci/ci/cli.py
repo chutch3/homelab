@@ -255,7 +255,6 @@ def main(container: Container | None = None) -> int:
     try:
         return func(args)
     except (UnresolvedGraph, GitError) as error:
-        # A tree or repository the command cannot read: say why, not a traceback.
         log.error("✗ %s", error)
         return 1
 

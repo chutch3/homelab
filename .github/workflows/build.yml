@@ -46,7 +46,6 @@ jobs:
                   else
                       base="${{ github.event.before }}"
                   fi
-                  # No base, the null SHA, or a commit git can't find: everything.
                   since=(--all-if-changed .github/workflows/build.yml)
                   if [ -n "$base" ]; then since+=(--since "$base"); fi
                   units="$(uv run ci affected "${since[@]}")"
