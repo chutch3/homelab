@@ -15,7 +15,7 @@ from factories import TestProjectFactory, SuiteFactory
 from ci.models import Suite, SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.filters import SelectionError
 from ci.testing.inventory import Inventory
-from ci.testing.language import PythonLanguage
+from ci.testing.language import AnsibleLanguage, PythonLanguage
 
 TIERED = Suite(
     SuiteKind.PYTHON,
@@ -116,6 +116,23 @@ class TestSuiteRunner:
 
         assert result == 1
         assert not (project_dir / "ran.txt").exists()
+
+    def test_run_gives_a_suite_without_an_opts_flag_no_extra_arguments(
+        self, container, tmp_path
+    ):
+        (tmp_path / "ansible").mkdir()
+        ansible = create_autospec(AnsibleLanguage, instance=True)
+        ansible.kind = SuiteKind.ANSIBLE
+        ansible.build_test_commands.return_value = [["true"]]
+        suite = SuiteFactory.build(kind=SuiteKind.ANSIBLE)
+        project = TestProjectFactory.build(path=PurePosixPath("ansible"), suites=frozenset({suite}))
+        container.config.repo_root.from_value(str(tmp_path))
+
+        with container.override_providers(languages=[ansible]):
+            result = container.suite_runner().run([project], python_opts="-x", js_opts="--bail", tier=None)
+
+        assert result == 0
+        ansible.build_test_commands.assert_called_once_with(suite, "", None)
 
     def test_run_reports_when_there_is_nothing_to_run(self, subject, caplog):
         result = subject.run([], python_opts="", js_opts="", tier=None)

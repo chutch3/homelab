@@ -82,6 +82,16 @@ def test_test_lists_nothing_when_a_change_reaches_no_project(repo):
     assert projects(result) == []
 
 
+def test_test_lists_an_ansible_project_by_its_config(repo):
+    write_file(repo, "ansible/ansible.cfg", "[defaults]\n")
+    write_file(repo, "ansible/tests/unit/test-role.yml", "- hosts: localhost\n")
+
+    result = run_ci(repo, "test", "--list")
+
+    assert result.returncode == 0, result.stderr
+    assert projects(result) == ["ansible", "stacks/apps/app/src", "tools/ci"]
+
+
 def projects(result: subprocess.CompletedProcess[str]) -> list[str]:
     """The project paths `ci test --list` printed."""
     return [entry["project"] for entry in json.loads(result.stdout)]

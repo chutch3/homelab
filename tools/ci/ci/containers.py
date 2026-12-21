@@ -13,7 +13,7 @@ from ci.git import Git
 from ci.idempotence import IdempotenceCheck
 from ci.stackcheck import load_ratchet
 from ci.testing.inventory import Inventory
-from ci.testing.language import JsLanguage, PythonLanguage
+from ci.testing.language import AnsibleLanguage, JsLanguage, PythonLanguage
 
 
 class Container(containers.DeclarativeContainer):
@@ -39,8 +39,9 @@ class Container(containers.DeclarativeContainer):
 
     python_language = providers.Factory(PythonLanguage, filesystem=filesystem)
     js_language = providers.Factory(JsLanguage, filesystem=filesystem)
+    ansible_language = providers.Factory(AnsibleLanguage, filesystem=filesystem)
 
-    languages = providers.List(python_language, js_language)
+    languages = providers.List(python_language, js_language, ansible_language)
 
     inventory = providers.Singleton(
         Inventory, git=git, languages=languages, repo_root=config.repo_root
