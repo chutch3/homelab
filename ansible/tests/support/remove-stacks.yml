@@ -1,0 +1,26 @@
+---
+# Remove stacks and wait until their services and networks are gone: `docker stack rm`
+# returns first, and a stack deployed again too soon collides with its old network.
+- name: Remove {{ remove_stacks | join(', ') }}
+  ansible.builtin.command:
+    argv: [docker, stack, rm, "{{ item }}"]
+  environment:
+    DOCKER_CONTEXT: default
+  loop: "{{ remove_stacks }}"
+  register: stack_removal
+  failed_when: false
+  changed_when: "'Removing' in stack_removal.stdout"
+
+- name: Wait until nothing of {{ remove_stacks | join(', ') }} is left
+  ansible.builtin.shell:
+    cmd: "{% raw %}docker service ls --format '{{.Name}}'; docker network ls --format '{{.Name}}'{% endraw %}"
+  environment:
+    DOCKER_CONTEXT: default
+  register: leftovers
+  changed_when: false
+  until: >-
+    leftovers.stdout_lines
+    | select('match', '^(' ~ (remove_stacks | map('regex_escape') | join('|')) ~ ')_')
+    | list | length == 0
+  retries: 30
+  delay: 2
