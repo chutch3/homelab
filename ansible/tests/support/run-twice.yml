@@ -1,0 +1,40 @@
+---
+# Run one enrolled playbook twice on this machine; the second run must report no change.
+# ssh and snmp read group_vars that are gitignored, so they are absent in CI.
+- name: Converge with {{ enrolled_playbook }}, twice
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - --become
+      - -i
+      - "{{ ansible_root }}/inventory/"
+      - -i
+      - "{{ playbook_dir }}/inventory/"
+      - --limit
+      - test-manager
+      - --skip-tags
+      - ssh,snmp
+      - "{{ ansible_root }}/playbooks/{{ enrolled_playbook }}"
+  environment:
+    ANSIBLE_CONFIG: "{{ ansible_root }}/ansible.cfg"
+    ANSIBLE_NOCOLOR: "1"
+  loop: [1, 2]
+  loop_control:
+    label: "run {{ item }}"
+  register: converge_runs
+  changed_when: item == 1 and converge_runs.rc == 0
+  failed_when: converge_runs.rc != 0
+
+- name: Assert the second run of {{ enrolled_playbook }} changed nothing
+  ansible.builtin.assert:
+    that:
+      - recap | length == 1
+      - recap[0][0] | int == 0
+      - recap[0][1] | int == 0
+      - recap[0][2] | int == 0
+    fail_msg: "The second run was not a no-op: {{ converge_runs.results[1].stdout_lines[-30:] }}"
+    success_msg: "✓ {{ enrolled_playbook }}: the second run changed nothing"
+  vars:
+    recap: >-
+      {{ converge_runs.results[1].stdout
+         | regex_findall('^test-manager\s*:.*?changed=(\d+)\s+unreachable=(\d+)\s+failed=(\d+)', multiline=True) }}

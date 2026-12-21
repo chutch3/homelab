@@ -10,7 +10,6 @@ from ci.deploy import DeployPlanner
 from ci.docker import Docker
 from ci.gc import RegistryGc
 from ci.git import Git
-from ci.idempotence import IdempotenceCheck
 from ci.stackcheck import load_ratchet
 from ci.testing.inventory import Inventory
 from ci.testing.language import AnsibleLanguage, JsLanguage, PythonLanguage
@@ -57,7 +56,6 @@ class Container(containers.DeclarativeContainer):
     registry_gc = providers.Factory(
         RegistryGc, catalog=stack_catalog, commands=commands, clock=clock
     )
-    idempotence = providers.Factory(IdempotenceCheck, commands=commands)
 
     ratchet = providers.Factory(
         load_ratchet, filesystem=filesystem, repo_root=config.repo_root
