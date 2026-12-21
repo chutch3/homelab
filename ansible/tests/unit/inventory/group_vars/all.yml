@@ -8,7 +8,6 @@ preflight_provision_become: false
 # Stage module temp files under /tmp so the template task doesn't depend on a
 # writable HOME (CI/devbox shells can run as root with no /root/.ansible/tmp).
 ansible_remote_tmp: /tmp/.ansible-preflight-test-tmp
-# No live cluster: skip the role's node-label and storage-mount checks.
 preflight_cluster_checks: false
 
 # These allow --check dry-runs to render all templates without a real cluster.

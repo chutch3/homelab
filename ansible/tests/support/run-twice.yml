@@ -1,5 +1,4 @@
 ---
-# Run one enrolled playbook twice on this machine; the second run must report no change.
 # ssh and snmp read group_vars that are gitignored, so they are absent in CI.
 - name: Converge with {{ enrolled_playbook }}, twice
   ansible.builtin.command:

@@ -1,5 +1,4 @@
 # Unit tests for the deploy registration-selection logic — no cluster required.
-# Run with: uv run ci test ansible --tier unit
 ---
 
 - name: "TEST 1: a stack this run converged is registered, however it got here"

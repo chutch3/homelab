@@ -1,7 +1,4 @@
 # ansible/tests/e2e/test-idempotence.yml
-# Each enrolled playbook, run twice on this machine, changes nothing the second time.
-# It converges the machine it runs on (packages, Docker), so it only runs on a CI runner.
-# Run with: uv run ci test ansible --tier e2e
 ---
 - name: "E2E: a second run of each enrolled playbook changes nothing"
   hosts: managers

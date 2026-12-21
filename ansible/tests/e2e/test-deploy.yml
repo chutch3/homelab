@@ -1,8 +1,6 @@
 # ansible/tests/e2e/test-deploy.yml
 # The deploy path end to end: the real deploy playbook, real `ci plan`, a real Swarm.
-# Deploys the fixture stacks under fixtures/ (via stacks_root), never the repo's own,
-# to the local Docker daemon (see ../support/local-swarm.yml), and removes them after.
-# Run with: uv run ci test ansible --tier e2e
+# Deploys the fixture stacks under fixtures/ (via stacks_root), never the repo's own.
 ---
 - name: "E2E: deploy converges stacks in order, and only when they are healthy"
   hosts: managers

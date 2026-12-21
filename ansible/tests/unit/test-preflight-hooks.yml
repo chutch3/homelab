@@ -2,7 +2,6 @@
 # Tests that hooks.sh is executed by the preflight role with become: true,
 # that root operations succeed, and that DOCKER_CONFIG/DOCKER_CONTEXT are
 # passed through correctly so Docker is accessible under become.
-# Run with: uv run ci test ansible --tier unit
 ---
 - name: "TEST: pre_deploy hook runs with become, root ops succeed, Docker context passed"
   hosts: managers

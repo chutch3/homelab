@@ -1,7 +1,6 @@
 # ansible/tests/unit/test-preflight.yml
 # Unit tests for the preflight role — no Docker, no cluster required.
 # Uses --check mode and local fixtures to test logic and templates.
-# Run with: uv run ci test ansible --tier unit
 ---
 
 # ── Test 1: Happy path — all real stacks render cleanly ──────────────────────
