@@ -1,0 +1,36 @@
+---
+# Make sure the local Docker daemon (context `default`, never the active context) is a Swarm
+# manager. On a GitHub runner, start one; anywhere else, require one rather than turn the
+# machine into a Swarm manager.
+- name: Read the local Docker daemon's Swarm state
+  ansible.builtin.command:
+    cmd: docker --context default info --format {% raw %}'{{.Swarm.LocalNodeState}}'{% endraw %}
+  register: local_swarm_state
+  changed_when: false
+  # No local daemon reads as no Swarm; the next tasks explain.
+  failed_when: false
+  delegate_to: localhost
+  run_once: true
+
+- name: Start a single-node Swarm on the CI runner
+  ansible.builtin.command:
+    cmd: docker --context default swarm init --advertise-addr 127.0.0.1
+  when:
+    - local_swarm_state.stdout != "active"
+    - lookup('env', 'GITHUB_ACTIONS') == "true"
+  register: local_swarm_init
+  changed_when: "'Swarm initialized' in local_swarm_init.stdout"
+  delegate_to: localhost
+  run_once: true
+
+- name: Require a local Swarm outside CI
+  ansible.builtin.fail:
+    msg: >-
+      These tests need the local Docker daemon (context `default`) to be a Swarm
+      manager, and it isn't: {{ local_swarm_state.stdout or local_swarm_state.stderr }}.
+      Run `docker --context default swarm init` on a machine you can spare; the
+      tests only start one themselves on CI.
+  when:
+    - local_swarm_state.stdout != "active"
+    - lookup('env', 'GITHUB_ACTIONS') != "true"
+  run_once: true

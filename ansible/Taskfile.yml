@@ -556,11 +556,11 @@ tasks:
         cmds:
             - uv run ci test ansible --tier unit {{.CLI_ARGS}}
 
-    test:preflight:integration:
-        desc: "Integration tests for preflight role — requires running Swarm (creates and cleans up isolated test secrets)"
+    test:integration:
+        desc: "Integration tests for the Ansible roles — needs the local Docker daemon to be a Swarm manager"
         dir: "{{.ROOT_DIR}}"
         cmds:
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} -i ansible/inventory/ ansible/tests/integration/test-preflight.yml -K {{.CLI_ARGS}}"
+            - uv run ci test ansible --tier integration {{.CLI_ARGS}}
 
     test:deploy:e2e:
         desc: "E2E for the deploy path — needs a running Swarm; deploys fixture stacks under ansible/tests/e2e and removes them"

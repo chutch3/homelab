@@ -2,7 +2,8 @@
 # Integration tests for the preflight role — requires a running Docker Swarm.
 # Creates and cleans up isolated test resources. Cleanup runs even on failure
 # via a block/rescue/always pattern (play-level always: is not valid Ansible).
-# Run with: task ansible:test:preflight:integration
+# Runs against the local Docker daemon's Swarm (see ../support/local-swarm.yml).
+# Run with: uv run ci test ansible --tier integration
 ---
 - name: "INTEGRATION: preflight secret creation and idempotency"
   hosts: managers
@@ -14,24 +15,8 @@
     test_key_file: "/tmp/preflight-integration-test-key.txt"
 
   tasks:
-    # ── Load swarm context ──────────────────────────────────────────────────
-    - name: Load .env file
-      ansible.builtin.include_role:
-        name: swarm
-        tasks_from: load-env
-
-    - name: Detect Docker context
-      ansible.builtin.include_role:
-        name: swarm
-        tasks_from: get-docker-host
-
-    - name: Inject test vars into swarm_env_vars
-      ansible.builtin.set_fact:
-        swarm_env_vars: >-
-          {{ swarm_env_vars | combine({
-            'PREFLIGHT_TEST_SECRET_VALUE': 'preflight-integration-test-value',
-            'PREFLIGHT_TEST_KEY_FILE': test_key_file
-          }) }}
+    - name: Use a local Swarm
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/local-swarm.yml"
 
     - name: Run tests with guaranteed teardown
       block:
