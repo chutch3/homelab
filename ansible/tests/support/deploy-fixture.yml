@@ -20,7 +20,7 @@
     ANSIBLE_CONFIG: "{{ ansible_root }}/ansible.cfg"
     ANSIBLE_NOCOLOR: "1"
     # The local daemon only: overrides any active context, which may be a real cluster.
-    DOCKER_HOST: "{{ local_docker_host }}"
+    DOCKER_CONTEXT: default
   register: deploy
   failed_when: false
   changed_when: deploy.rc == 0

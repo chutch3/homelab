@@ -1,4 +1,12 @@
 ---
+- name: Refuse a DOCKER_HOST, which would win over the local context
+  ansible.builtin.fail:
+    msg: >-
+      DOCKER_HOST is set ({{ lookup('env', 'DOCKER_HOST') }}). These tests target the local
+      daemon through the `default` context; unset DOCKER_HOST to run them.
+  when: lookup('env', 'DOCKER_HOST') | length > 0
+  run_once: true
+
 # Make sure the local Docker daemon (context `default`, never the active context) is a Swarm
 # manager. On a GitHub runner, start one; anywhere else, require one rather than turn the
 # machine into a Swarm manager.

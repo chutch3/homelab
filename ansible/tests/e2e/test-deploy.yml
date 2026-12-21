@@ -9,7 +9,6 @@
   gather_facts: false
   vars:
     ansible_root: "{{ (playbook_dir ~ '/../..') | realpath }}"
-    local_docker_host: "unix:///var/run/docker.sock"
     probes: [probe-app, probe-base, probe-stuck, probe-unhealthy, probe-slow, probe-after]
     # Time the probe, not the run: Ansible's own setup exceeds 15s, so wall-clock
     # would pass even with the healthcheck removed.
@@ -43,7 +42,7 @@
           ansible.builtin.command:
             argv: [docker, service, inspect, probe-base_ready, --format, "{{ '{{json .Spec}}' }}"]
           environment:
-            DOCKER_HOST: "{{ local_docker_host }}"
+            DOCKER_CONTEXT: default
           register: spec_before
           changed_when: false
 
@@ -57,7 +56,7 @@
           ansible.builtin.command:
             argv: [docker, service, inspect, probe-base_ready, --format, "{{ '{{json .Spec}}' }}"]
           environment:
-            DOCKER_HOST: "{{ local_docker_host }}"
+            DOCKER_CONTEXT: default
           register: spec_after
           changed_when: false
 
@@ -117,7 +116,7 @@
           ansible.builtin.command:
             argv: [docker, service, ls, --filter, name=probe-unhealthy, --format, "{{ '{{.Replicas}}' }}"]
           environment:
-            DOCKER_HOST: "{{ local_docker_host }}"
+            DOCKER_CONTEXT: default
           register: unhealthy_replicas
           changed_when: false
 
@@ -192,7 +191,7 @@
           ansible.builtin.command:
             argv: [docker, stack, rm, "{{ item }}"]
           environment:
-            DOCKER_HOST: "{{ local_docker_host }}"
+            DOCKER_CONTEXT: default
           loop: "{{ probes }}"
           register: probe_removal
           failed_when: false
