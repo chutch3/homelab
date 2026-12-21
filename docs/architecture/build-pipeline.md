@@ -17,7 +17,7 @@ services:
         - "stacks/apps/fiber/**"
 ```
 
-A **test project** is any directory with a `pyproject.toml` or `package.json` and tests. Most sit inside an image's build context; some, such as `tools/ci`, build no image at all. Tests that span a stack's projects, such as DiskTracker's browser tests, belong to a project at the stack's root.
+A **test project** is any directory with a `pyproject.toml`, `package.json` or `ansible.cfg` and tests. Ansible's tests are playbooks: each `tests/<tier>/test-*.yml` runs with `ansible-playbook` against that tier's inventory, `tests/<tier>/inventory/`. Its integration and e2e tiers use the local Docker daemon's Swarm, which they start themselves on a CI runner. Most sit inside an image's build context; some, such as `tools/ci`, build no image at all. Tests that span a stack's projects, such as DiskTracker's browser tests, belong to a project at the stack's root.
 
 ## Change Detection
 
@@ -29,7 +29,7 @@ The `detect` job hands the PR's base commit to `tools/ci` as `--since`, and git 
 - No base commit, the null SHA of a branch's first push, or a commit git cannot find also selects everything.
 - If nothing is affected, the matrices are empty and no test or build jobs run.
 
-The E2E workflow selects its suites the same way: `ci test --tier e2e --since BASE --all-if-changed .github/workflows/e2e.yml`.
+The E2E workflow selects its suites the same way, `ci test --tier e2e --since BASE --all-if-changed .github/workflows/e2e.yml --list`, and runs each one on its own runner: some change the machine they run on, such as Ansible's idempotence test, which converges the runner with `bootstrap.yml` twice.
 
 ## Job Flow
 
