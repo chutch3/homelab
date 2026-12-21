@@ -1,0 +1,199 @@
+# ansible/tests/e2e/test-deploy.yml
+# The deploy path end to end: the real deploy playbook, real `ci plan`, a real Swarm.
+# Deploys the fixture stacks under fixtures/ (via stacks_root), never the repo's own,
+# to the local Docker daemon (see ../support/local-swarm.yml), and removes them after.
+# Run with: uv run ci test ansible --tier e2e
+---
+- name: "E2E: deploy converges stacks in order, and only when they are healthy"
+  hosts: managers
+  gather_facts: false
+  vars:
+    ansible_root: "{{ (playbook_dir ~ '/../..') | realpath }}"
+    local_docker_host: "unix:///var/run/docker.sock"
+    probes: [probe-app, probe-base, probe-stuck, probe-unhealthy, probe-slow, probe-after]
+    # Time the probe, not the run: Ansible's own setup exceeds 15s, so wall-clock
+    # would pass even with the healthcheck removed.
+    convergence_probe: "Ask ci whether the stack has converged — probe-slow"
+
+  tasks:
+    - name: Use a local Swarm
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/local-swarm.yml"
+
+    - name: Run the deploys, always removing the probe stacks
+      block:
+        # ── A dependency converges before its dependent is deployed ─────────
+        - name: Deploy a stack with a dependency
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-app
+
+        - name: Assert the dependency converged before the dependent deployed
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - "'Deploy probe-base' in deploy.stdout"
+              - "'Deploy probe-app' in deploy.stdout"
+              - deploy.stdout.find('converged — probe-base') >= 0
+              - deploy.stdout.find('converged — probe-base') < deploy.stdout.find('Deploy probe-app')
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+
+        # ── An ensured dependency that has converged is skipped, spec untouched
+        - name: Read the dependency's spec
+          ansible.builtin.command:
+            argv: [docker, service, inspect, probe-base_ready, --format, "{{ '{{json .Spec}}' }}"]
+          environment:
+            DOCKER_HOST: "{{ local_docker_host }}"
+          register: spec_before
+          changed_when: false
+
+        - name: Deploy the dependent again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-app
+
+        - name: Read the dependency's spec again
+          ansible.builtin.command:
+            argv: [docker, service, inspect, probe-base_ready, --format, "{{ '{{json .Spec}}' }}"]
+          environment:
+            DOCKER_HOST: "{{ local_docker_host }}"
+          register: spec_after
+          changed_when: false
+
+        - name: Assert the converged dependency was skipped and left as it was
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - "'already converged (probe-base)' in deploy.stdout"
+              - "'TASK [Deploy probe-base]' not in deploy.stdout"
+              - spec_after.stdout == spec_before.stdout
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+
+        # ── An explicit target deploys even when it has already converged ───
+        - name: Deploy the converged dependency by name
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-base
+
+        - name: Assert a named target deploys anyway
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - "'TASK [Deploy probe-base]' in deploy.stdout"
+              - "'1 to deploy' in deploy.stdout"
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+
+        # ── A second identical run deploys nothing ──────────────────────────
+        - name: Deploy every fixture stack
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+
+        - name: Deploy every fixture stack again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+
+        - name: Assert the second run deployed nothing
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - "'0 to deploy, 2 already converged' in deploy.stdout"
+              - "'changed=0' in deploy.stdout"
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+
+        # ── A running task whose healthcheck fails is never converged ───────
+        # See docs/architecture/overview.md — "What converged means".
+        - name: Deploy a stack whose healthcheck fails
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: unhealthy
+            targets: probe-unhealthy
+            extra_args: [-e, converge_retries=4, -e, converge_delay=2]
+
+        - name: Count its replicas
+          ansible.builtin.command:
+            argv: [docker, service, ls, --filter, name=probe-unhealthy, --format, "{{ '{{.Replicas}}' }}"]
+          environment:
+            DOCKER_HOST: "{{ local_docker_host }}"
+          register: unhealthy_replicas
+          changed_when: false
+
+        - name: Assert the unhealthy stack failed the run and never converged
+          ansible.builtin.assert:
+            that:
+              - deploy.rc != 0
+              - "'probe-unhealthy did not converge' in deploy.stdout"
+              - "'0/1' in unhealthy_replicas.stdout"
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+
+        # ── A dependent waits for its dependency's healthcheck, not its start
+        - name: Deploy a stack whose dependency is slow to become healthy
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: health-gated
+            targets: probe-after
+
+        - name: Assert the dependent waited for the healthcheck
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - deploy.stdout.find('converged — probe-slow') >= 0
+              - deploy.stdout.find('converged — probe-slow') < deploy.stdout.find('Deploy probe-after')
+              - probe_seconds | float >= 15
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+          vars:
+            probe_seconds: "{{ deploy.stdout | regex_findall(convergence_probe | regex_escape ~ '.*?([0-9]+\\.[0-9]+)s\\s*$', multiline=True) | last | default(0) }}"
+
+        # ── A redeploy is not converged until the new task is healthy ───────
+        # The replica column counts the outgoing task too — see
+        # docs/architecture/overview.md, "What converged means".
+        - name: Deploy the slow stack
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: health-gated
+            targets: probe-slow
+
+        - name: Redeploy it with a changed spec
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: health-gated-v2
+            targets: probe-slow
+
+        - name: Assert the update waited for the new task's healthcheck
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - "'TASK [Deploy probe-slow]' in deploy.stdout"
+              - probe_seconds | float >= 15
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+          vars:
+            probe_seconds: "{{ deploy.stdout | regex_findall(convergence_probe | regex_escape ~ '.*?([0-9]+\\.[0-9]+)s\\s*$', multiline=True) | last | default(0) }}"
+
+        # ── A stack that never converges fails naming it ────────────────────
+        - name: Deploy a stack that never converges
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: stuck
+            targets: probe-stuck
+            extra_args: [-e, converge_retries=2, -e, converge_delay=2]
+
+        - name: Assert the run failed naming the stuck stack
+          ansible.builtin.assert:
+            that:
+              - deploy.rc != 0
+              - "'probe-stuck did not converge' in deploy.stdout"
+            fail_msg: "{{ deploy.stdout_lines[-40:] }}"
+
+      always:
+        - name: Remove the probe stacks
+          ansible.builtin.command:
+            argv: [docker, stack, rm, "{{ item }}"]
+          environment:
+            DOCKER_HOST: "{{ local_docker_host }}"
+          loop: "{{ probes }}"
+          register: probe_removal
+          failed_when: false
+          changed_when: "'Removing' in probe_removal.stdout"
