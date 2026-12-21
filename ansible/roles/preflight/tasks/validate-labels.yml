@@ -24,7 +24,7 @@
       Add it in ansible/inventory/02-hosts.yml under node_labels and run:
       task ansible:cluster:update-labels
   when: >-
-    not ansible_check_mode and
+    preflight_cluster_checks and not ansible_check_mode and
     not (preflight_node_labels.stdout_lines
     | select('search', '"' + (preflight_label.keys() | first) + '":')
     | list | length > 0)

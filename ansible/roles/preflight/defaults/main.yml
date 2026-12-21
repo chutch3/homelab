@@ -4,6 +4,10 @@
 # (fallbacks keep the unit test green, where those vars aren't defined). The test
 # inventory overrides preflight_provision_become to keep --check unprivileged.
 ---
+# False skips the checks that ask the live cluster (node labels, storage mounts);
+# the unit tests run without one.
+preflight_cluster_checks: true
+
 preflight_storage_roots:
   app_data: "{{ iscsi_app_data_mount_path | default('/mnt/iscsi/app-data') }}"
   cache: "{{ iscsi_cache_mount_path | default('/mnt/iscsi/cache') }}"

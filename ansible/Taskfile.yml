@@ -550,18 +550,11 @@ tasks:
                 if [ -z "$BW_SESSION" ] && [ -f "$HOME/.bw_session" ]; then set -a; source "$HOME/.bw_session"; set +a; fi
                 {{.VENV_ANSIBLE_PLAYBOOK}} -i ansible/inventory/ ansible/playbooks/secrets.yml -e secret_op=push {{.CLI_ARGS}}
 
-    test:preflight:unit:
-        desc: "Unit tests for preflight role — no cluster required (template/logic in --check mode, hook execution with -K for become)"
+    test:unit:
+        desc: "Unit tests for the Ansible roles — no cluster required"
         dir: "{{.ROOT_DIR}}"
         cmds:
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} --check -i ansible/tests/unit/inventory/ ansible/tests/unit/test-preflight.yml {{.CLI_ARGS}}"
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} -K -i ansible/tests/unit/hooks-inventory/ ansible/tests/unit/test-preflight-hooks.yml {{.CLI_ARGS}}"
-
-    test:dns:unit:
-        desc: "Unit tests for the dns role — no cluster, no Technitium (uses a stub API server)"
-        dir: "{{.ROOT_DIR}}"
-        cmds:
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} -i ansible/tests/unit/dns-inventory/ ansible/tests/unit/test-dns.yml {{.CLI_ARGS}}"
+            - uv run ci test ansible --tier unit {{.CLI_ARGS}}
 
     test:preflight:integration:
         desc: "Integration tests for preflight role — requires running Swarm (creates and cleans up isolated test secrets)"

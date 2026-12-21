@@ -2,11 +2,14 @@
 # Tests that hooks.sh is executed by the preflight role with become: true,
 # that root operations succeed, and that DOCKER_CONFIG/DOCKER_CONTEXT are
 # passed through correctly so Docker is accessible under become.
-# Run with: task ansible:test:preflight:hooks  (requires -K)
+# Run with: uv run ci test ansible --tier unit
 ---
 - name: "TEST: pre_deploy hook runs with become, root ops succeed, Docker context passed"
   hosts: managers
   gather_facts: false
+  vars:
+    # The tier's inventory turns become off; this test is about hooks run as root.
+    ansible_become: true
   tasks:
     - name: Remove sentinel files from any previous run
       ansible.builtin.file:

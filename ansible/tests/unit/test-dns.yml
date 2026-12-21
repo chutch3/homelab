@@ -1,6 +1,6 @@
 # ansible/tests/unit/test-dns.yml
 # Unit tests for the dns role's API tasks, against fixtures/technitium-stub.py.
-# Run with: task ansible:test:dns:unit
+# Run with: uv run ci test ansible --tier unit
 ---
 
 - name: "TEST 1: A rejected password fails without retrying"
