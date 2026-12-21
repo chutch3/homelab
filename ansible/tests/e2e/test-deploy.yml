@@ -38,8 +38,8 @@
           ansible.builtin.assert:
             that:
               - deploy.rc == 0
-              - base.running_since_ns is not none
-              - app.created_ns > base.running_since_ns
+              - base.status_since_ns is not none
+              - app.created_ns > base.status_since_ns
             fail_msg: "{{ service_states }} {{ deploy.stdout_lines[-30:] }}"
           vars:
             base: "{{ service_states['probe-base_ready'] }}"
@@ -239,7 +239,7 @@
           vars:
             remove_stacks: [probe-unhealthy]
 
-# probe-slow cannot pass its healthcheck until 15s after it starts.
+# probe-slow cannot pass its healthcheck until 15s after its service is created.
 - name: "E2E deploy: a dependent waits for its dependency's healthcheck, not its start"
   hosts: managers
   gather_facts: false
@@ -267,7 +267,7 @@
             that:
               - deploy.rc == 0
               - slow.health == 'healthy'
-              - after.created_ns - slow.running_since_ns >= 15 * 10**9
+              - after.created_ns - slow.created_ns >= 15 * 10**9
             fail_msg: "{{ service_states }} {{ deploy.stdout_lines[-30:] }}"
           vars:
             slow: "{{ service_states['probe-slow_slow'] }}"
@@ -321,7 +321,7 @@
             that:
               - deploy.rc == 0
               - slow.version > slow_before.version
-              - slow.running_since_ns > slow_before.running_since_ns
+              - slow.status_since_ns > slow_before.status_since_ns
               - slow.health == 'healthy'
             fail_msg: "{{ slow_before }} → {{ slow }} {{ deploy.stdout_lines[-30:] }}"
           vars:

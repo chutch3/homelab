@@ -1,7 +1,8 @@
 ---
 # Record one Swarm service's state in service_states[state_service]: its spec version, when it
-# was created, when its running task started running (ns since the epoch), and that task's
-# container health ('none' without a healthcheck).
+# was created, when its running task last changed status (ns since the epoch; for a service
+# with a healthcheck, that is when it became healthy), and that task's container health
+# ('none' without a healthcheck).
 - name: Inspect {{ state_service }}
   ansible.builtin.command:
     argv: [docker, service, inspect, "{{ state_service }}", --format, "{% raw %}{{.Version.Index}} {{.CreatedAt.UnixNano}}{% endraw %}"]
@@ -42,6 +43,6 @@
       {{ service_states | default({}) | combine({state_service: {
            'version': state_spec.stdout.split()[0] | int,
            'created_ns': state_spec.stdout.split()[1] | int,
-           'running_since_ns': (state_task.stdout.split()[0] | int) if state_task is not skipped else none,
+           'status_since_ns': (state_task.stdout.split()[0] | int) if state_task is not skipped else none,
            'health': state_health.stdout if state_health is not skipped else none,
          }}) }}
