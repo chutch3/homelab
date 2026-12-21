@@ -1,13 +1,13 @@
 # ansible/tests/e2e/test-idempotence.yml
 ---
-- name: "E2E: a second run of each enrolled playbook changes nothing"
+- name: "E2E: each enrolled playbook converges this machine, and converging again changes nothing"
   hosts: managers
   gather_facts: false
   vars:
-    ansible_root: "{{ (playbook_dir ~ '/../..') | realpath }}"
     # Grows as targets CI can converge become available; anything needing a real cluster
     # is run by hand against one.
-    enrolled: [bootstrap.yml]
+    enrolled_playbooks:
+      - {playbook: bootstrap.yml, verify: verify-bootstrap.yml}
 
   tasks:
     - name: Skip outside CI
@@ -19,8 +19,9 @@
       ansible.builtin.meta: end_play
       when: lookup('env', 'GITHUB_ACTIONS') != "true"
 
-    - name: Run each enrolled playbook twice
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/run-twice.yml"
-      loop: "{{ enrolled }}"
+    - name: Converge, rerun, check and verify each enrolled playbook
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/converge.yml"
+      loop: "{{ enrolled_playbooks }}"
       loop_control:
-        loop_var: enrolled_playbook
+        loop_var: enrolled
+        label: "{{ enrolled.playbook }}"

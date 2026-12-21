@@ -1,0 +1,59 @@
+---
+# What bootstrap.yml promises on a node, read back from the machine it converged.
+- name: Read the values bootstrap.yml converged to
+  ansible.builtin.include_vars:
+    file: "{{ ansible_root }}/inventory/group_vars/all/main.yml"
+
+- name: Read whether Docker is running and enabled
+  ansible.builtin.command:
+    argv: [systemctl, "{{ item }}", docker]
+  loop: [is-active, is-enabled]
+  register: docker_unit
+  changed_when: false
+  failed_when: false
+
+- name: Read the Docker server's version
+  ansible.builtin.command:
+    argv: [docker, --context, default, version, --format, "{% raw %}{{.Server.Version}}{% endraw %}"]
+  register: docker_server
+  changed_when: false
+
+- name: Read the Docker daemon's configuration
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: daemon_json
+
+- name: Read each Docker user's groups
+  ansible.builtin.command:
+    argv: [id, -nG, "{{ item }}"]
+  loop: "{{ docker_users }}"
+  register: docker_user_groups
+  changed_when: false
+
+- name: Read the installed packages
+  ansible.builtin.package_facts:
+
+- name: Read the homelab directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/opt/homelab, /var/log/homelab]
+  register: homelab_dirs
+
+- name: Assert the node is what bootstrap.yml promises
+  ansible.builtin.assert:
+    that:
+      - docker_unit.results | map(attribute='stdout') | list == ['active', 'enabled']
+      - docker_version == '' or docker_server.stdout == docker_version
+      - daemon['log-driver'] == 'json-file'
+      - daemon['log-opts']['max-size'] == '10m'
+      - docker_user_groups.results | rejectattr('stdout', 'search', '(^|\s)docker(\s|$)') | list | length == 0
+      - packages | reject('in', ansible_facts.packages) | list | length == 0
+      - homelab_dirs.results | rejectattr('stat.isdir', 'defined') | list | length == 0
+      - homelab_dirs.results | map(attribute='stat.isdir') | reject | list | length == 0
+    fail_msg: >-
+      docker={{ docker_unit.results | map(attribute='stdout') | list }} {{ docker_server.stdout }},
+      daemon.json={{ daemon }}, groups={{ docker_user_groups.results | map(attribute='stdout') | list }},
+      missing packages={{ packages | reject('in', ansible_facts.packages) | list }}
+    success_msg: "✓ the node is what bootstrap.yml promises"
+  vars:
+    daemon: "{{ daemon_json.content | b64decode | from_json }}"
