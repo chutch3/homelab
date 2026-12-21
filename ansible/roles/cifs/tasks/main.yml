@@ -16,6 +16,8 @@
   command: mount.cifs --version
   changed_when: false
   register: cifs_version
+  # Read-only, so it runs in check mode too; later tasks read its output.
+  check_mode: false
 
 - name: Display CIFS version
   debug:
