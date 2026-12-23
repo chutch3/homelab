@@ -6,3 +6,4 @@ secrets:
 validate:
   env:
     - PREFECT_DB_PASSWORD
+    - PREFECT_DOCKER_CONFIG

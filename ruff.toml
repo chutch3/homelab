@@ -1,0 +1,30 @@
+# The agent-strict rule set from github.com/chutch3/agent-hooks (presets/ruff.toml): habits
+# agents fall into that ruff's defaults miss. A project with its own [tool.ruff] extends this.
+
+[lint]
+extend-select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes: unused imports/variables, undefined names
+    "I",        # import order
+    "UP",       # outdated syntax
+    "B",        # bugbear: likely bugs (mutable defaults, loop closures, ...)
+    "SIM",      # needless complexity
+    "ASYNC",    # blocking calls inside async code
+    "ERA",      # commented-out code left behind
+    "S110",     # try/except/pass that hides errors
+    "S112",     # try/except/continue that hides errors
+    "BLE",      # catching bare Exception/BaseException
+    "E722",     # bare except:
+    "T20",      # leftover print()/pprint() debugging
+    "PGH",      # blanket `# noqa` / `# type: ignore` without a code
+    "TD",       # TODOs need an owner or issue: TODO(alice): / TODO(#12):
+    "RET",      # muddled return paths
+    "PIE",      # unnecessary pass/..., duplicate class fields, needless lambdas
+]
+ignore = [
+    "TD003",    # an owner is enough; don't demand an issue link on every TODO
+]
+
+[lint.per-file-ignores]
+# Every project keeps its tests in its own tests/ folder.
+"**/tests/**" = ["S", "T20"]

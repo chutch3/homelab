@@ -4,6 +4,8 @@ vars:
     PROJECT_NAME: homelab
     PYTHON_VERSION: "3.12"
     REGISTRY_NAMESPACE: "${GITHUB_USERNAME}"
+    # Hooks that judge only the files a change touches; whole-tree runs skip them.
+    CHANGED_FILES_ONLY_HOOKS: no-untagged-comments,ruff-check,ruff-format,zizmor,ty-devbox,ty-authentik,ty-disktracker-backend,ty-disktracker-collector,ty-disktracker-listing-text,ty-disktracker,ty-fiber,ty-takeout-manager,ty-takeout-manager-worker,ty-tor-browser-audio,ty-warden,ty-iperf3-exporter,ty-root
 
 dotenv: [".env"]
 
@@ -169,16 +171,18 @@ tasks:
     lint:pre-commit:
         desc: "Run the whole pre-commit hook set; FROM_REF/TO_REF scope it to that diff"
         # CI sets FROM_REF/TO_REF so a PR is linted on what it changed, the way a commit
-        # is. Unset (local, and pushes with no usable base) means the whole tree.
+        # is. Unset (local, and pushes with no usable base) means the whole tree, which
+        # skips the hooks that only judge files a change touches.
         cmds:
             - >-
+                {{if not .FROM_REF}}SKIP={{.CHANGED_FILES_ONLY_HOOKS}}{{end}}
                 uv run pre-commit run --show-diff-on-failure
                 {{if .FROM_REF}}--from-ref {{.FROM_REF}} --to-ref {{.TO_REF | default "HEAD"}}{{else}}--all-files{{end}}
 
     format:
         desc: Format code
         cmds:
-            - uv run pre-commit run --all-files
+            - SKIP={{.CHANGED_FILES_ONLY_HOOKS}} uv run pre-commit run --all-files
 
     clean:
         desc: Clean up generated files and caches
