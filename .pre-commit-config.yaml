@@ -89,6 +89,15 @@ repos:
 
     - repo: local
       hooks:
+          # Known vulnerabilities in the root lock's dependencies.
+          - id: uv-audit
+            name: Audit dependencies (uv audit)
+            # Pillow's ImageMath crash (GHSA-rr9w-vmjp-9cg9) has no fix yet; the docs build never
+            # uses ImageMath. Ignored only until a fixed release exists.
+            entry: uv audit --frozen --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
+            language: system
+            files: ^(uv\.lock|pyproject\.toml)$
+            pass_filenames: false
           # Chat text pasted into a file along with the code it came with.
           - id: no-chat-artifacts
             name: No chat artifacts
