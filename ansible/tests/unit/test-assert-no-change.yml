@@ -1,0 +1,32 @@
+# ansible/tests/unit/test-assert-no-change.yml
+# The idempotence verdict: a run passes only if its recap shows this host changed,
+# failed and reached nothing it shouldn't.
+---
+- name: "TEST: the idempotence verdict reads the run's recap"
+  hosts: managers
+  gather_facts: false
+  vars:
+    clean: "PLAY RECAP ***\ntest-manager : ok=31 changed=0 unreachable=0 failed=0 skipped=58 rescued=0 ignored=0\n"
+    rejected:
+      changed: "PLAY RECAP ***\ntest-manager : ok=31 changed=2 unreachable=0 failed=0 skipped=58 rescued=0 ignored=0\n"
+      unreachable: "PLAY RECAP ***\ntest-manager : ok=0 changed=0 unreachable=1 failed=0 skipped=0 rescued=0 ignored=0\n"
+      failed: "PLAY RECAP ***\ntest-manager : ok=4 changed=0 unreachable=0 failed=1 skipped=0 rescued=0 ignored=0\n"
+      no recap: "PLAY [Bootstrap homelab nodes] ***\nERROR! the playbook could not be found\n"
+      another host: "PLAY RECAP ***\nother-node : ok=31 changed=0 unreachable=0 failed=0 skipped=58 rescued=0 ignored=0\n"
+  tasks:
+    - name: Judge a clean run
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/assert-no-change.yml"
+      vars:
+        no_change_run: {stdout: "{{ clean }}", stdout_lines: "{{ clean.splitlines() }}", cmd: [ansible-playbook, clean.yml]}
+
+    - name: Judge each run that should be rejected
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/fixtures/expect-rejected.yml"
+      loop: "{{ rejected | dict2items }}"
+      loop_control:
+        loop_var: case
+        label: "{{ case.key }}"
+
+    - name: Assert every run that should be rejected was
+      ansible.builtin.assert:
+        that: accepted | default([]) | length == 0
+        fail_msg: "accepted runs it should have rejected: {{ accepted | default([]) }}"
