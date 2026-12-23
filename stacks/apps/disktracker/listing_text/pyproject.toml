@@ -32,3 +32,6 @@ files = ["src", "tests"]
 
 [tool.uv.build-backend]
 module-name = "listing_text"
+
+[tool.uv]
+exclude-newer = "7 days"

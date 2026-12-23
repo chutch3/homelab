@@ -50,6 +50,12 @@ repos:
       hooks:
           - id: zizmor
 
+    # The root uv.lock stays in step with pyproject.toml.
+    - repo: https://github.com/astral-sh/uv-pre-commit
+      rev: a4082238db3c89d91d857df2399780762c2cdf73  # frozen: 0.13.13
+      hooks:
+          - id: uv-lock
+
     - repo: https://github.com/adrienverge/yamllint.git
       rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # frozen: v1.37.1
       hooks:

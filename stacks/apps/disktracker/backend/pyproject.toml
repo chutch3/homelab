@@ -43,3 +43,6 @@ omit = ["*/disktracker/main.py"]
 extend = "../../../../ruff.toml"
 target-version = "py312"
 line-length = 100
+
+[tool.uv]
+exclude-newer = "7 days"
