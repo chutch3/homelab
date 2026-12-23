@@ -52,8 +52,7 @@ TZ=${TZ}
 **Volumes:**
 
 - `radarr_config:/config`
-- `torrents:/data/torrents`
-- `usenet:/data/usenet`
+- `downloads:/data/downloads`
 
 
 ---

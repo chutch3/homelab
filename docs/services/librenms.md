@@ -17,8 +17,8 @@ flowchart TD
     dispatcher["<b>dispatcher</b><br/><i>librenms:latest</i>"]:::internal
     syslogng(["<b>syslogng</b><br/><i>librenms:latest</i><br/>🔌 514->514 | 514->514"]):::exposed
     snmptrapd(["<b>snmptrapd</b><br/><i>librenms:latest</i><br/>🔌 162->162 | 162->162"]):::exposed
-    librenms --> db
     librenms --> redis
+    librenms --> db
     dispatcher --> librenms
     syslogng --> librenms
     snmptrapd --> librenms
@@ -59,7 +59,7 @@ sequenceDiagram
 
 | Property | Value |
 |----------|-------|
-| **Networks** | librenms-internal |
+| **Networks** | librenms-internal, backups |
 | **Depends on** | — |
 
 
@@ -128,7 +128,8 @@ DB_TIMEOUT=60
 REDIS_HOST=redis
 REDIS_PORT=6379
 REDIS_DB=0
-BASE_URL=https://librenms.${BASE_DOMAIN}
+LIBRENMS_BASE_URL=https://librenms.${BASE_DOMAIN}
+APP_TRUSTED_PROXIES=*
 LIBRENMS_SNMP_COMMUNITY=${LIBRENMS_SNMP_COMMUNITY:-public}
 LIBRENMS_ADMIN_USER=${LIBRENMS_ADMIN_USER:-admin}
 LIBRENMS_ADMIN_PASS=${LIBRENMS_ADMIN_PASS}
@@ -168,7 +169,7 @@ DB_TIMEOUT=60
 REDIS_HOST=redis
 REDIS_PORT=6379
 REDIS_DB=0
-BASE_URL=https://librenms.${BASE_DOMAIN}
+LIBRENMS_BASE_URL=https://librenms.${BASE_DOMAIN}
 LIBRENMS_SNMP_COMMUNITY=${LIBRENMS_SNMP_COMMUNITY:-public}
 SIDECAR_DISPATCHER=1
 DISPATCHER_NODE_ID=dispatcher1
@@ -208,7 +209,7 @@ DB_TIMEOUT=60
 REDIS_HOST=redis
 REDIS_PORT=6379
 REDIS_DB=0
-BASE_URL=https://librenms.${BASE_DOMAIN}
+LIBRENMS_BASE_URL=https://librenms.${BASE_DOMAIN}
 SIDECAR_SYSLOGNG=1
 ```
 
@@ -246,7 +247,7 @@ DB_TIMEOUT=60
 REDIS_HOST=redis
 REDIS_PORT=6379
 REDIS_DB=0
-BASE_URL=https://librenms.${BASE_DOMAIN}
+LIBRENMS_BASE_URL=https://librenms.${BASE_DOMAIN}
 SIDECAR_SNMPTRAPD=1
 ```
 
@@ -265,6 +266,7 @@ SIDECAR_SNMPTRAPD=1
 sankey-beta
     External Scope, snmptrapd, 1
     External Scope, syslogng, 1
+    Net: backups, db, 1
     Net: librenms-internal, db, 1
     Net: librenms-internal, dispatcher, 1
     Net: librenms-internal, librenms, 1

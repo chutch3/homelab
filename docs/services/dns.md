@@ -11,7 +11,7 @@ flowchart TD
     classDef exposed fill:#2d3748,stroke:#4299e1,stroke-width:2px,color:#fff,rx:5px,ry:5px;
     classDef internal fill:#1a202c,stroke:#718096,stroke-width:1px,color:#e2e8f0,rx:5px,ry:5px;
     classDef datastore fill:#2b6cb0,stroke:#63b3ed,stroke-width:2px,color:#fff,rx:8px,ry:8px;
-    dns_server(["<b>dns-server</b><br/><i>dns-server:15.0.1</i><br/>🔌 53->53 | 53->53 | 5380->5380"]):::exposed
+    dns_server(["<b>dns-server</b><br/><i>dns-server:15.6.1</i><br/>🔌 53->53 | 53->53 | 5380->5380"]):::exposed
 ```
 
 ---
@@ -31,7 +31,7 @@ sequenceDiagram
 
 ### dns-server
 
-**Image:** `technitium/dns-server:15.0.1`
+**Image:** `technitium/dns-server:15.6.1`
 
 
 | Property | Value |
@@ -55,12 +55,14 @@ DNS_SERVER_FORWARDERS=${DNS_SERVER_FORWARDERS}
 DNS_SERVER_LOG_QUERIES=false
 DNS_SERVER_WEB_SERVICE_HTTP_PORT=5380
 ASPNETCORE_HTTP_PORTS=5380
+DOTNET_SYSTEM_NET_DISABLEIPV6=1
 ```
 
 
 **Volumes:**
 
 - `dns-config:/etc/dns`
+- `dns-logs:/etc/dns/logs`
 
 
 ---
