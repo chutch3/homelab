@@ -38,6 +38,7 @@ omit = ["disktracker_api/*"]
 patch = ["subprocess"]
 
 [tool.ruff]
+extend = "../../../../ruff.toml"
 extend-exclude = ["disktracker_api"]
 target-version = "py312"
 line-length = 100

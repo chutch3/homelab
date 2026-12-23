@@ -40,5 +40,6 @@ addopts = "--strict-markers --cov=disktracker --cov-report=term-missing --cov-fa
 omit = ["*/disktracker/main.py"]
 
 [tool.ruff]
+extend = "../../../../ruff.toml"
 target-version = "py312"
 line-length = 100

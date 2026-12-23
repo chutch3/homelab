@@ -22,6 +22,7 @@ testpaths = ["tests"]
 addopts = "--strict-markers --cov=listing_text --cov-report=term-missing --cov-fail-under=90"
 
 [tool.ruff]
+extend = "../../../../ruff.toml"
 target-version = "py312"
 line-length = 100
 

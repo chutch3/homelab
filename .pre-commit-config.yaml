@@ -34,6 +34,14 @@ repos:
           # Comments say why they matter: important:, note:, hack:, warning:, todo:, fixme:.
           - id: no-untagged-comments
 
+    # Python: lint (the rules in ruff.toml) and format the files a change touches.
+    - repo: https://github.com/astral-sh/ruff-pre-commit
+      rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
+      hooks:
+          - id: ruff-check
+            args: [--fix]
+          - id: ruff-format
+
     - repo: https://github.com/adrienverge/yamllint.git
       rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # frozen: v1.37.1
       hooks:
