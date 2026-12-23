@@ -71,4 +71,4 @@
 - name: Assert the homelab directories exist
   ansible.builtin.assert:
     that: homelab_dirs.results | map(attribute='stat.isdir', default=false) | reject | list == []
-    fail_msg: "{{ homelab_dirs.results | map(attribute='stat') | list }}"
+    fail_msg: "homelab directories: {{ homelab_dirs.results | map(attribute='stat') | list }}"
