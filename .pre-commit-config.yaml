@@ -5,7 +5,7 @@
 exclude: ^(tests/helpers/|stacks/apps/tor-browser/audio/vendor/jsmpeg/(jsmpeg\.min\.js|LICENSE)$)
 repos:
     - repo: https://github.com/pre-commit/pre-commit-hooks
-      rev: v6.0.0
+      rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
       hooks:
           - id: trailing-whitespace
             # Preserve the imported Rails source; compatibility changes are test-gated.
@@ -26,26 +26,32 @@ repos:
             args: [--fix=lf]
             exclude: ^stacks/apps/projectmonitor/app/
 
+    # Hook revs must be commit SHAs: a tag can be moved to point at different code.
+    - repo: https://github.com/chutch3/agent-hooks
+      rev: 95eb081e2126471612f92132209b59709767c3eb  # frozen: v0.2.0
+      hooks:
+          - id: require-frozen-revs
+
     - repo: https://github.com/adrienverge/yamllint.git
-      rev: v1.37.1
+      rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # frozen: v1.37.1
       hooks:
           - id: yamllint
             # Rails fixtures and configuration contain ERB, not standalone YAML.
             exclude: ^stacks/apps/projectmonitor/app/
 
     - repo: https://github.com/AleksaC/hadolint-py
-      rev: v2.14.0
+      rev: 458cb25edf664682e3e856a53a2f9af33e068297  # frozen: v2.14.0
       hooks:
           - id: hadolint
             args: ["--ignore", "DL3008", "--ignore", "DL3013"] # Ignore version pinning rules
 
     - repo: https://github.com/zricethezav/gitleaks
-      rev: v8.30.0
+      rev: 6eaad039603a4de39fddd1cf5f727391efe9974e  # frozen: v8.30.0
       hooks:
           - id: gitleaks
 
     - repo: https://github.com/python-jsonschema/check-jsonschema
-      rev: 0.31.0
+      rev: 3126ec61bc291f8b52a4214271e9411859bd7a6e  # frozen: 0.31.0
       hooks:
           - id: check-jsonschema
             name: Validate pre-flight.yml files
