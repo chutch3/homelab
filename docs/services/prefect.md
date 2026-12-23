@@ -123,7 +123,7 @@ PREFECT_WORK_POOL=${PREFECT_WORK_POOL:-crime-pipeline-docker}
 **Volumes:**
 
 - `{'type': 'bind', 'source': '/var/run/docker.sock', 'target': '/var/run/docker.sock'}`
-- `{'type': 'bind', 'source': '/home/chutchens/.docker/config.json', 'target': '/root/.docker/config.json', 'read_only': True}`
+- `{'type': 'bind', 'source': '${PREFECT_DOCKER_CONFIG}', 'target': '/root/.docker/config.json', 'read_only': True}`
 
 
 ---

@@ -85,7 +85,7 @@ services:
               source: /var/run/docker.sock
               target: /var/run/docker.sock
             - type: bind
-              source: /home/chutchens/.docker/config.json
+              source: ${PREFECT_DOCKER_CONFIG}
               target: /root/.docker/config.json
               read_only: true
         networks:
