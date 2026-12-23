@@ -18,6 +18,8 @@ repos:
             name: Check Authentik blueprint YAML syntax
             files: ^stacks/apps/authentik/blueprints/.*\.ya?ml$
             args: [--unsafe] # Parse native blueprint tags without constructing them.
+          - id: check-toml
+          - id: check-merge-conflict
           - id: check-added-large-files
           - id: check-executables-have-shebangs
           - id: check-shebang-scripts-are-executable
@@ -78,6 +80,17 @@ repos:
             name: Validate x-homelab stack manifests
             files: ^stacks/(apps/)?[^/]+/docker-compose\.yml$
             args: ["--schemafile", "schemas/stack-manifest.schema.json"]
+
+    - repo: local
+      hooks:
+          # Chat text pasted into a file along with the code it came with.
+          - id: no-chat-artifacts
+            name: No chat artifacts
+            language: pygrep
+            entry: "(?i)(here'?s the (updated|revised|modified|complete|full) (code|version|file)|as an ai (language )?model|i hope this helps|let me know if you (need|want|have))"
+            types: [text]
+            exclude_types: [markdown]
+            exclude: ^\.pre-commit-config\.yaml$
 
     - repo: local
       hooks:
