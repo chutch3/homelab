@@ -28,9 +28,9 @@ preserves earlier build layers. Empty installer versions and npm `latest` values
 remain floating; apt packages, fnm, and the R languageserver are also not
 fully pinned. This is not a fully reproducible toolchain lockfile.
 
-CloudCLI is pinned to `1.37.14`. Claude is pinned to `2.1.210`, the version verified
-in the working code-server container and used to repair the broken CloudCLI
-container. Verify Claude chat in CloudCLI before selecting a newer version.
+CloudCLI is pinned to `1.37.14`. Claude is not pinned: `CLAUDE_CODE_VERSION=latest`
+installs the newest release at build time, so verify Claude chat in CloudCLI after
+each rebuild. If a release breaks it, pin a known-good version with the build argument.
 Claude installs separately with optional dependencies enabled, and the build
 runs `claude --version`, `codex --version`, and `cloudcli --version` as `coder`.
 `DISABLE_AUTOUPDATER=1` disables Claude's background updater; upgrade through an
