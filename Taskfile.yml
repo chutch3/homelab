@@ -5,7 +5,7 @@ vars:
     PYTHON_VERSION: "3.12"
     REGISTRY_NAMESPACE: "${GITHUB_USERNAME}"
     # Hooks that judge only the files a change touches; whole-tree runs skip them.
-    CHANGED_FILES_ONLY_HOOKS: no-untagged-comments,ruff-check,ruff-format,zizmor
+    CHANGED_FILES_ONLY_HOOKS: no-untagged-comments,ruff-check,ruff-format,zizmor,ty-devbox,ty-authentik,ty-disktracker-backend,ty-disktracker-collector,ty-disktracker-listing-text,ty-disktracker,ty-fiber,ty-takeout-manager,ty-takeout-manager-worker,ty-tor-browser-audio,ty-warden,ty-iperf3-exporter,ty-root
 
 dotenv: [".env"]
 
