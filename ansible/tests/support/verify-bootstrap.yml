@@ -3,6 +3,8 @@
 - name: Read the values bootstrap.yml converged to
   ansible.builtin.include_vars:
     file: "{{ ansible_root }}/inventory/group_vars/all/main.yml"
+    # Under their own name: include_vars outranks the inventory, whose docker_users this run used.
+    name: bootstrap
 
 - name: Read whether Docker is running and enabled
   ansible.builtin.command:
@@ -46,8 +48,8 @@
 
 - name: Assert Docker is the pinned version
   ansible.builtin.assert:
-    that: docker_server.stdout == docker_version
-    fail_msg: "Docker {{ docker_server.stdout }}, pinned {{ docker_version }}"
+    that: docker_server.stdout == bootstrap.docker_version
+    fail_msg: "Docker {{ docker_server.stdout }}, pinned {{ bootstrap.docker_version }}"
 
 - name: Assert the daemon rotates its json-file logs
   ansible.builtin.assert:
@@ -65,8 +67,8 @@
 
 - name: Assert every listed package is installed
   ansible.builtin.assert:
-    that: packages | reject('in', ansible_facts.packages) | list == []
-    fail_msg: "missing: {{ packages | reject('in', ansible_facts.packages) | list }}"
+    that: bootstrap.packages | reject('in', ansible_facts.packages) | list == []
+    fail_msg: "missing: {{ bootstrap.packages | reject('in', ansible_facts.packages) | list }}"
 
 - name: Assert the homelab directories exist
   ansible.builtin.assert:
