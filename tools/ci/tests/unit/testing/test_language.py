@@ -394,6 +394,7 @@ class TestAnsibleLanguage:
         filesystem.touch(f"{ROOT}/ansible/tests/unit/test-dns.yml")
         filesystem.touch(f"{ROOT}/ansible/tests/unit/inventory/hosts.yml")
         filesystem.touch(f"{ROOT}/ansible/tests/unit/fixtures/test-stub.yml")
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/dns/test-nested.yml")
         filesystem.touch(f"{ROOT}/ansible/tests/unit/helpers.yml")
 
         suite = subject.find_suite(ROOT / "ansible")
@@ -409,8 +410,15 @@ class TestAnsibleLanguage:
 
         assert subject.find_suite(ROOT / "ansible") is None
 
+    @pytest.mark.parametrize(
+        "opts,args",
+        [
+            pytest.param("", [], id="no-opts"),
+            pytest.param("-v --diff", ["-v", "--diff"], id="opts"),
+        ],
+    )
     def test_build_test_commands_runs_each_playbook_against_its_tiers_inventory_with_opts(
-        self, subject
+        self, subject, opts, args
     ):
         suite = Suite(
             kind=SuiteKind.ANSIBLE,
@@ -422,11 +430,11 @@ class TestAnsibleLanguage:
             ),
         )
 
-        commands = subject.build_test_commands(suite, "-v --diff", Tier.UNIT)
+        commands = subject.build_test_commands(suite, opts, Tier.UNIT)
 
         assert commands == [
-            playbook("tests/unit/inventory/", "tests/unit/test-dns.yml", "-v", "--diff"),
-            playbook("tests/unit/inventory/", "tests/unit/test-preflight.yml", "-v", "--diff"),
+            playbook("tests/unit/inventory/", "tests/unit/test-dns.yml", *args),
+            playbook("tests/unit/inventory/", "tests/unit/test-preflight.yml", *args),
         ]
 
     def test_describe_names_the_suites_tiers_in_run_order(self, subject):

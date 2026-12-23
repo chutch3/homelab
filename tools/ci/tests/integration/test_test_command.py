@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -92,6 +93,54 @@ def test_test_lists_an_ansible_project_by_its_config(repo):
     assert projects(result) == ["ansible", "stacks/apps/app/src", "tools/ci"]
 
 
+def test_test_runs_each_ansible_playbook_against_its_tiers_inventory(repo, tmp_path):
+    write_ansible_project(repo, "tests/unit/test-b.yml", "tests/unit/test-a.yml")
+    calls = tmp_path / "calls.log"
+
+    result = run_ci(repo, "test", "ansible", "--tier", "unit", env=fake_uv(tmp_path, calls))
+
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        f"{repo}/ansible run ansible-playbook -i tests/unit/inventory/ tests/unit/test-a.yml",
+        f"{repo}/ansible run ansible-playbook -i tests/unit/inventory/ tests/unit/test-b.yml",
+    ]
+
+
+def test_test_fails_an_ansible_suite_at_its_first_failing_playbook(repo, tmp_path):
+    write_ansible_project(repo, "tests/unit/test-a.yml", "tests/unit/test-b.yml")
+    write_file(repo, "ansible/tests/unit/test-a.yml", "FAIL\n")
+    calls = tmp_path / "calls.log"
+
+    result = run_ci(repo, "test", "ansible", "--tier", "unit", env=fake_uv(tmp_path, calls))
+
+    assert result.returncode == 1
+    assert calls.read_text().splitlines() == [
+        f"{repo}/ansible run ansible-playbook -i tests/unit/inventory/ tests/unit/test-a.yml",
+    ]
+
+
 def projects(result: subprocess.CompletedProcess[str]) -> list[str]:
     """The project paths `ci test --list` printed."""
     return [entry["project"] for entry in json.loads(result.stdout)]
+
+
+def write_ansible_project(repo: Path, *playbooks: str) -> None:
+    """An Ansible project at ansible/ with these test playbooks, which pass unless they say FAIL."""
+    write_file(repo, "ansible/ansible.cfg", "[defaults]\n")
+    for playbook in playbooks:
+        write_file(repo, f"ansible/{playbook}", "- hosts: localhost\n")
+
+
+def fake_uv(tmp_path: Path, calls: Path) -> dict[str, str]:
+    """An environment whose `uv` logs its directory and arguments, failing for a playbook saying FAIL."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        f'echo "$PWD $*" >> "{calls}"\n'
+        'if grep -q FAIL "${@: -1}"; then exit 1; fi\n'
+    )
+    uv.chmod(0o755)
+    return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
