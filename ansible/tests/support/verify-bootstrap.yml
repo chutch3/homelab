@@ -39,21 +39,36 @@
   loop: [/opt/homelab, /var/log/homelab]
   register: homelab_dirs
 
-- name: Assert the node is what bootstrap.yml promises
+- name: Assert Docker is running and enabled
+  ansible.builtin.assert:
+    that: docker_unit.results | map(attribute='stdout') | list == ['active', 'enabled']
+    fail_msg: "docker is {{ docker_unit.results | map(attribute='stdout') | list }}"
+
+- name: Assert Docker is the pinned version
+  ansible.builtin.assert:
+    that: docker_server.stdout == docker_version
+    fail_msg: "Docker {{ docker_server.stdout }}, pinned {{ docker_version }}"
+
+- name: Assert the daemon rotates its json-file logs
   ansible.builtin.assert:
     that:
-      - docker_unit.results | map(attribute='stdout') | list == ['active', 'enabled']
-      - docker_version == '' or docker_server.stdout == docker_version
       - daemon['log-driver'] == 'json-file'
       - daemon['log-opts']['max-size'] == '10m'
-      - docker_user_groups.results | rejectattr('stdout', 'search', '(^|\s)docker(\s|$)') | list | length == 0
-      - packages | reject('in', ansible_facts.packages) | list | length == 0
-      - homelab_dirs.results | rejectattr('stat.isdir', 'defined') | list | length == 0
-      - homelab_dirs.results | map(attribute='stat.isdir') | reject | list | length == 0
-    fail_msg: >-
-      docker={{ docker_unit.results | map(attribute='stdout') | list }} {{ docker_server.stdout }},
-      daemon.json={{ daemon }}, groups={{ docker_user_groups.results | map(attribute='stdout') | list }},
-      missing packages={{ packages | reject('in', ansible_facts.packages) | list }}
-    success_msg: "✓ the node is what bootstrap.yml promises"
+    fail_msg: "daemon.json is {{ daemon }}"
   vars:
     daemon: "{{ daemon_json.content | b64decode | from_json }}"
+
+- name: Assert every Docker user is in the docker group
+  ansible.builtin.assert:
+    that: docker_user_groups.results | rejectattr('stdout', 'search', '(^|\s)docker(\s|$)') | list == []
+    fail_msg: "groups: {{ docker_user_groups.results | map(attribute='stdout') | list }}"
+
+- name: Assert every listed package is installed
+  ansible.builtin.assert:
+    that: packages | reject('in', ansible_facts.packages) | list == []
+    fail_msg: "missing: {{ packages | reject('in', ansible_facts.packages) | list }}"
+
+- name: Assert the homelab directories exist
+  ansible.builtin.assert:
+    that: homelab_dirs.results | map(attribute='stat.isdir', default=false) | reject | list == []
+    fail_msg: "{{ homelab_dirs.results | map(attribute='stat') | list }}"

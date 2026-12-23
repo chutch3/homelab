@@ -1,6 +1,7 @@
 ---
 # Remove stacks and wait until their services and networks are gone: `docker stack rm`
 # returns first, and a stack deployed again too soon collides with its old network.
+# Their recorded service_states go too, so no later case reads them.
 - name: Remove {{ remove_stacks | join(', ') }}
   ansible.builtin.command:
     argv: [docker, stack, rm, "{{ item }}"]
@@ -24,3 +25,10 @@
     | list | length == 0
   retries: 30
   delay: 2
+
+- name: Forget the recorded state of {{ remove_stacks | join(', ') }}
+  ansible.builtin.set_fact:
+    service_states: >-
+      {{ service_states | default({}) | dict2items
+         | rejectattr('key', 'match', '^(' ~ (remove_stacks | map('regex_escape') | join('|')) ~ ')_')
+         | items2dict }}
