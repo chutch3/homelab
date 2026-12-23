@@ -31,6 +31,8 @@ repos:
       rev: 95eb081e2126471612f92132209b59709767c3eb  # frozen: v0.2.0
       hooks:
           - id: require-frozen-revs
+          # Comments say why they matter: important:, note:, hack:, warning:, todo:, fixme:.
+          - id: no-untagged-comments
 
     - repo: https://github.com/adrienverge/yamllint.git
       rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # frozen: v1.37.1
