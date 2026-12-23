@@ -1,0 +1,30 @@
+# ansible/tests/e2e/test-idempotence.yml
+---
+- name: "E2E: each enrolled playbook converges this machine, and converging again changes nothing"
+  hosts: managers
+  gather_facts: false
+  vars:
+    # Grows as targets CI can converge become available; anything needing a real cluster
+    # is run by hand against one.
+    # On a CI runner, bootstrap.yml converges only common, docker, cifs and nic: storage and
+    # tailscale are off without ISCSI_ENABLED and TAILSCALE_ENABLED, gpu needs a node labelled
+    # gpu, and ssh and snmp are skipped by tag. Idempotence and verify say nothing about those.
+    enrolled_playbooks:
+      - {playbook: bootstrap.yml, verify: verify-bootstrap.yml}
+
+  tasks:
+    - name: Skip outside CI
+      ansible.builtin.debug:
+        msg: "Skipping: idempotence converges this machine, so it only runs on a CI runner."
+      when: lookup('env', 'GITHUB_ACTIONS') != "true"
+
+    - name: End the play outside CI
+      ansible.builtin.meta: end_play
+      when: lookup('env', 'GITHUB_ACTIONS') != "true"
+
+    - name: Converge, rerun, check and verify each enrolled playbook
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/converge.yml"
+      loop: "{{ enrolled_playbooks }}"
+      loop_control:
+        loop_var: enrolled
+        label: "{{ enrolled.playbook }}"

@@ -1,0 +1,28 @@
+# ansible/tests/unit/test-idempotence-outside-ci.yml
+# The idempotence test converges the machine it runs on, so off a CI runner it must not.
+---
+- name: "TEST: the idempotence test converges nothing outside CI"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the idempotence test as on a developer's machine
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - -i
+          - "{{ playbook_dir }}/../e2e/inventory/"
+          - "{{ playbook_dir }}/../e2e/test-idempotence.yml"
+      environment:
+        ANSIBLE_CONFIG: "{{ playbook_dir }}/../../ansible.cfg"
+        ANSIBLE_NOCOLOR: "1"
+        GITHUB_ACTIONS: ""
+      register: outside_ci
+      changed_when: false
+      failed_when: false
+
+    - name: Assert it passed without converging anything
+      ansible.builtin.assert:
+        that:
+          - outside_ci.rc == 0
+          - "'Converge, rerun, check and verify' not in outside_ci.stdout"
+        fail_msg: "{{ outside_ci.stdout_lines[-20:] }}"

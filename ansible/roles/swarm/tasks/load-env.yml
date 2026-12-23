@@ -1,8 +1,8 @@
 ---
 # ansible/roles/swarm/tasks/load-env.yml
-# Load and parse the root .env file into the env_vars fact.
-# Called by deploy/stacks.yml.
+# Load and parse an env file (the root .env unless swarm_env_file says otherwise)
+# into the swarm_env_vars fact. Called by deploy/stacks.yml.
 
 - name: Load and parse .env file
   ansible.builtin.set_fact:
-    swarm_env_vars: "{{ dict(lookup('file', role_path ~ '/../../../.env') | regex_findall('^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', multiline=True)) }}"
+    swarm_env_vars: "{{ dict(lookup('file', swarm_env_file | default(role_path ~ '/../../../.env')) | regex_findall('^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', multiline=True)) }}"

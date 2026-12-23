@@ -15,7 +15,7 @@ from factories import TestProjectFactory, SuiteFactory
 from ci.models import Suite, SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.filters import SelectionError
 from ci.testing.inventory import Inventory
-from ci.testing.language import PythonLanguage
+from ci.testing.language import AnsibleLanguage, PythonLanguage
 
 TIERED = Suite(
     SuiteKind.PYTHON,
@@ -29,6 +29,7 @@ class TestSuiteRunner:
     """`SuiteRunner` — running the suites of the projects it is handed."""
 
     PY = "stacks/apps/warden/app"
+    ANSIBLE = "ansible"
 
     @pytest.fixture
     def mock_python(self):
@@ -37,9 +38,15 @@ class TestSuiteRunner:
         return language
 
     @pytest.fixture
-    def subject(self, container, mock_python, tmp_path):
+    def mock_ansible(self):
+        language = create_autospec(AnsibleLanguage, instance=True)
+        language.kind = SuiteKind.ANSIBLE
+        return language
+
+    @pytest.fixture
+    def subject(self, container, mock_python, mock_ansible, tmp_path):
         container.config.repo_root.from_value(str(tmp_path))
-        with container.override_providers(languages=[mock_python]):
+        with container.override_providers(languages=[mock_python, mock_ansible]):
             yield container.suite_runner()
 
     @pytest.fixture
@@ -116,6 +123,21 @@ class TestSuiteRunner:
 
         assert result == 1
         assert not (project_dir / "ran.txt").exists()
+
+    def test_run_gives_a_suite_without_an_opts_flag_no_extra_arguments(
+        self, subject, mock_ansible, tmp_path
+    ):
+        (tmp_path / self.ANSIBLE).mkdir()
+        suite = SuiteFactory.build(kind=SuiteKind.ANSIBLE)
+        project = TestProjectFactory.build(
+            path=PurePosixPath(self.ANSIBLE), suites=frozenset({suite})
+        )
+        mock_ansible.build_test_commands.return_value = [["true"]]
+
+        result = subject.run([project], python_opts="-x", js_opts="--bail", tier=None)
+
+        assert result == 0
+        mock_ansible.build_test_commands.assert_called_once_with(suite, "", None)
 
     def test_run_reports_when_there_is_nothing_to_run(self, subject, caplog):
         result = subject.run([], python_opts="", js_opts="", tier=None)

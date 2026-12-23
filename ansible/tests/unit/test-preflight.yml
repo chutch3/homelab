@@ -1,13 +1,13 @@
 # ansible/tests/unit/test-preflight.yml
 # Unit tests for the preflight role — no Docker, no cluster required.
 # Uses --check mode and local fixtures to test logic and templates.
-# Run with: task ansible:test:preflight:unit
 ---
 
 # ── Test 1: Happy path — all real stacks render cleanly ──────────────────────
 - name: "TEST 1: All real stacks with pre-flight.yml render without error"
   hosts: managers
   gather_facts: false
+  check_mode: true
   tasks:
     - name: Find stacks with pre-flight.yml
       ansible.builtin.find:
@@ -37,10 +37,12 @@
 - name: "TEST 2: Missing required env var causes a clear failure"
   hosts: managers
   gather_facts: false
+  check_mode: true
   tasks:
     - name: Run preflight role against fixture with a missing var
       block:
-        - ansible.builtin.include_role:
+        - name: Run preflight for a stack needing a missing env var
+          ansible.builtin.include_role:
             name: preflight
           vars:
             preflight_stack_path: "{{ playbook_dir }}/fixtures/requires-env"
@@ -60,6 +62,7 @@
 - name: "TEST 3: Stack with no pre-flight.yml is a complete no-op"
   hosts: managers
   gather_facts: false
+  check_mode: true
   tasks:
     - name: Run preflight role against fixture with no pre-flight.yml
       ansible.builtin.include_role:
@@ -78,6 +81,7 @@
 - name: "TEST 4: ocfs2-setup.yml O2CB check uses until/retries not failed_when"
   hosts: managers
   gather_facts: false
+  check_mode: true
   tasks:
     - name: Read ocfs2-setup.yml
       ansible.builtin.slurp:

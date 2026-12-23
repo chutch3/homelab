@@ -15,7 +15,6 @@ from ci.containers import Container
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.git import Git, GitError
-from ci.idempotence import IdempotenceCheck
 from ci.models import Tier
 from ci.stackcheck import check_stacks
 from ci.catalog import Build, Service, StackCatalog, UnresolvedGraph, buildable
@@ -86,14 +85,6 @@ def _cmd_gc(
 ) -> int:
     registry_gc.prune(cutoff_days=args.cutoff_days, apply=args.apply)
     return 0
-
-
-@inject
-def _cmd_idempotence(
-    args: argparse.Namespace,
-    idempotence: IdempotenceCheck = Provide[Container.idempotence],
-) -> int:
-    return idempotence.verify(args.playbook, args.ansible_args)
 
 
 @inject
@@ -199,20 +190,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--apply", action="store_true", help="actually delete (default: dry-run)"
     )
     gc_p.set_defaults(func=_cmd_gc)
-
-    idem = sub.add_parser(
-        "idempotence",
-        parents=[common],
-        help="run a playbook twice; the second must change nothing",
-    )
-    idem.add_argument("playbook")
-    # REMAINDER so ansible's own flags (-i, --limit, --skip-tags) pass through unparsed.
-    idem.add_argument(
-        "ansible_args",
-        nargs=argparse.REMAINDER,
-        help="passed through to ansible-playbook",
-    )
-    idem.set_defaults(func=_cmd_idempotence)
 
     # `ci` plans; ansible/playbooks/deploy/stacks.yml executes.
     plan = sub.add_parser(

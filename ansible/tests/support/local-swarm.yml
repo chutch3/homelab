@@ -1,0 +1,29 @@
+---
+- name: Refuse a DOCKER_HOST, which would win over the local context
+  ansible.builtin.fail:
+    msg: >-
+      DOCKER_HOST is set ({{ lookup('env', 'DOCKER_HOST') }}). These tests target the local
+      daemon through the `default` context; unset DOCKER_HOST to run them.
+  when: lookup('env', 'DOCKER_HOST') | length > 0
+  run_once: true
+
+- name: Read the local Docker daemon's Swarm state
+  ansible.builtin.command:
+    cmd: docker --context default info --format {% raw %}'{{.Swarm.LocalNodeState}}'{% endraw %}
+  register: local_swarm_state
+  changed_when: false
+  # No local daemon reads as no Swarm; Docker says so itself at the first Swarm command.
+  failed_when: false
+  delegate_to: localhost
+  run_once: true
+
+- name: Start a single-node Swarm on the CI runner
+  ansible.builtin.command:
+    cmd: docker --context default swarm init --advertise-addr 127.0.0.1
+  when:
+    - local_swarm_state.stdout != "active"
+    - lookup('env', 'GITHUB_ACTIONS') == "true"
+  register: local_swarm_init
+  changed_when: "'Swarm initialized' in local_swarm_init.stdout"
+  delegate_to: localhost
+  run_once: true

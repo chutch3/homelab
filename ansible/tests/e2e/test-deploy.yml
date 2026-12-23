@@ -1,0 +1,375 @@
+# ansible/tests/e2e/test-deploy.yml
+# The deploy path end to end: the real deploy playbook, real `ci plan`, a real Swarm.
+# Deploys the fixture stacks under fixtures/ (via stacks_root), never the repo's own.
+# Each play is one case: it sets up what it needs, asserts on the Swarm's state, and
+# removes its stacks; a failed case is recorded so the next still runs, and the last
+# play fails the run if any did.
+---
+- name: "E2E deploy: use a local Swarm"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Use a local Swarm
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/local-swarm.yml"
+
+- name: "E2E deploy: a dependency converges before its dependent is created"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy a stack with a dependency
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-app
+
+        - name: Read the dependency's state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-base_ready
+
+        - name: Read the dependent's state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-app_ready
+
+        - name: Assert the dependent was created only once the dependency was running
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - base.status_since_ns is not none
+              - app.created_ns > base.status_since_ns
+            fail_msg: "{{ service_states }} {{ deploy.stdout_lines[-30:] }}"
+          vars:
+            base: "{{ service_states['probe-base_ready'] }}"
+            app: "{{ service_states['probe-app_ready'] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-app, probe-base]
+
+- name: "E2E deploy: a converged dependency is skipped, its service left as it was"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy a stack with a dependency
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-app
+
+        - name: Read the dependency's state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-base_ready
+
+        - name: Keep the dependency's state from before
+          ansible.builtin.set_fact:
+            base_before: "{{ service_states['probe-base_ready'] }}"
+
+        - name: Deploy the dependent again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-app
+
+        - name: Read the dependency's state again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-base_ready
+
+        - name: Assert the dependency's service was not updated
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - service_states['probe-base_ready'].version == base_before.version
+            fail_msg: "{{ base_before }} → {{ service_states['probe-base_ready'] }} {{ deploy.stdout_lines[-30:] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-app, probe-base]
+
+- name: "E2E deploy: an explicit target deploys even when it has already converged"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy the stack
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-base
+
+        - name: Read its state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-base_ready
+
+        - name: Keep its state from before
+          ansible.builtin.set_fact:
+            base_before: "{{ service_states['probe-base_ready'] }}"
+
+        - name: Deploy it again by name
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+            targets: probe-base
+
+        - name: Read its state again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-base_ready
+
+        - name: Assert the named target's service was updated
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - service_states['probe-base_ready'].version > base_before.version
+            fail_msg: "{{ base_before }} → {{ service_states['probe-base_ready'] }} {{ deploy.stdout_lines[-30:] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-base]
+
+- name: "E2E deploy: a second identical run deploys nothing"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy every fixture stack
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+
+        - name: Read each service's state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: "{{ item }}"
+          loop: [probe-app_ready, probe-base_ready]
+
+        - name: Keep their states from before
+          ansible.builtin.set_fact:
+            states_before: "{{ service_states }}"
+
+        - name: Deploy every fixture stack again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: converging
+
+        - name: Read each service's state again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: "{{ item }}"
+          loop: [probe-app_ready, probe-base_ready]
+
+        - name: Assert the second run updated no service and reported no change
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - service_states['probe-app_ready'].version == states_before['probe-app_ready'].version
+              - service_states['probe-base_ready'].version == states_before['probe-base_ready'].version
+              - deploy.stdout is search('test-manager\s*:.*?changed=0\s')
+            fail_msg: "{{ states_before }} → {{ service_states }} {{ deploy.stdout_lines[-30:] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-app, probe-base]
+
+# See docs/architecture/overview.md — "What converged means".
+- name: "E2E deploy: a running task whose healthcheck fails is never converged"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy a stack whose healthcheck fails
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: unhealthy
+            targets: probe-unhealthy
+            extra_args: [-e, converge_retries=4, -e, converge_delay=2]
+
+        - name: Count its replicas
+          ansible.builtin.command:
+            argv: [docker, service, ls, --filter, name=probe-unhealthy, --format, "{% raw %}{{.Replicas}}{% endraw %}"]
+          environment:
+            DOCKER_CONTEXT: default
+          register: unhealthy_replicas
+          changed_when: false
+
+        - name: Assert the run failed naming the stack, which never had a healthy replica
+          ansible.builtin.assert:
+            that:
+              - deploy.rc != 0
+              - "'probe-unhealthy did not converge' in deploy.stdout"
+              - "'0/1' in unhealthy_replicas.stdout"
+            fail_msg: "{{ unhealthy_replicas.stdout }} {{ deploy.stdout_lines[-30:] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-unhealthy]
+
+# probe-slow cannot pass its healthcheck until 15s after its service is created.
+- name: "E2E deploy: a dependent waits for its dependency's healthcheck, not its start"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy a stack whose dependency is slow to become healthy
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: health-gated
+            targets: probe-after
+
+        - name: Read the dependency's state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-slow_slow
+
+        - name: Read the dependent's state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-after_after
+
+        - name: Assert the dependent was created only once the dependency could be healthy
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - slow.health == 'healthy'
+              - after.created_ns - slow.created_ns >= 15 * 10**9
+            fail_msg: "{{ service_states }} {{ deploy.stdout_lines[-30:] }}"
+          vars:
+            slow: "{{ service_states['probe-slow_slow'] }}"
+            after: "{{ service_states['probe-after_after'] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-after, probe-slow]
+
+# A rolling update counts the outgoing task in the replica column too — see
+# docs/architecture/overview.md, "What converged means".
+- name: "E2E deploy: a redeploy converges only once the new task is healthy"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy the slow stack
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: health-gated
+            targets: probe-slow
+
+        - name: Read its state
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-slow_slow
+
+        - name: Keep its state from before
+          ansible.builtin.set_fact:
+            slow_before: "{{ service_states['probe-slow_slow'] }}"
+
+        - name: Redeploy it with a changed spec
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: health-gated-v2
+            targets: probe-slow
+
+        - name: Read its state the moment the redeploy returns
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/service-state.yml"
+          vars:
+            state_service: probe-slow_slow
+
+        - name: Assert the update's new task was already healthy
+          ansible.builtin.assert:
+            that:
+              - deploy.rc == 0
+              - slow.version > slow_before.version
+              - slow.status_since_ns > slow_before.status_since_ns
+              - slow.health == 'healthy'
+            fail_msg: "{{ slow_before }} → {{ slow }} {{ deploy.stdout_lines[-30:] }}"
+          vars:
+            slow: "{{ service_states['probe-slow_slow'] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-slow]
+
+- name: "E2E deploy: a stack that never converges fails naming it"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Run the case, always removing its stacks
+      block:
+        - name: Deploy a stack that never converges
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/deploy-fixture.yml"
+          vars:
+            fixture: stuck
+            targets: probe-stuck
+            extra_args: [-e, converge_retries=2, -e, converge_delay=2]
+
+        - name: Assert the run failed naming the stuck stack
+          ansible.builtin.assert:
+            that:
+              - deploy.rc != 0
+              - "'probe-stuck did not converge' in deploy.stdout"
+            fail_msg: "{{ deploy.stdout_lines[-30:] }}"
+      rescue:
+        - name: Record the case's failure and go on to the next case
+          ansible.builtin.set_fact:
+            failed_cases: "{{ failed_cases | default([]) + [ansible_play_name ~ ': ' ~ (ansible_failed_result.msg | default(ansible_failed_result))] }}"
+      always:
+        - name: Remove the case's stacks
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/remove-stacks.yml"
+          vars:
+            remove_stacks: [probe-stuck]
+
+- name: "E2E deploy: every case passed"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Assert no case failed
+      ansible.builtin.assert:
+        that: failed_cases | default([]) | length == 0
+        fail_msg: "{{ failed_cases | default([]) }}"

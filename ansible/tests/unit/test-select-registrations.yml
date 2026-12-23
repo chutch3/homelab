@@ -1,11 +1,10 @@
 # Unit tests for the deploy registration-selection logic — no cluster required.
-# Run with: uv run ansible-playbook --check -i ansible/tests/unit/inventory/ \
-#   ansible/tests/unit/test-select-registrations.yml
 ---
 
 - name: "TEST 1: a stack this run converged is registered, however it got here"
   hosts: managers
   gather_facts: false
+  check_mode: true
   vars:
     register_dns: "auto"
     register_uptime: "auto"
@@ -27,6 +26,7 @@
 - name: "TEST 2: register_dns=false opts the run out of DNS, uptime still registers"
   hosts: managers
   gather_facts: false
+  check_mode: true
   vars:
     register_dns: false
     register_uptime: "auto"
@@ -46,6 +46,7 @@
 - name: "TEST 3: uptime never monitors what routes/resolves/is itself"
   hosts: managers
   gather_facts: false
+  check_mode: true
   vars:
     register_dns: "auto"
     register_uptime: "auto"

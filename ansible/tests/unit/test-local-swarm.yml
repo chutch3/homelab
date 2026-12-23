@@ -1,0 +1,29 @@
+# ansible/tests/unit/test-local-swarm.yml
+# The Swarm tests' guard: they only ever reach the local Docker daemon.
+---
+- name: "TEST: a DOCKER_HOST stops the Swarm tests before they reach any daemon"
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Use a local Swarm with DOCKER_HOST pointing elsewhere
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - -i
+          - "{{ playbook_dir }}/inventory/"
+          - "{{ playbook_dir }}/fixtures/local-swarm/playbook.yml"
+      environment:
+        ANSIBLE_CONFIG: "{{ playbook_dir }}/../../ansible.cfg"
+        ANSIBLE_NOCOLOR: "1"
+        DOCKER_HOST: tcp://cluster.invalid:2375
+      register: guarded
+      changed_when: false
+      failed_when: false
+
+    - name: Assert it refused, naming the DOCKER_HOST, before asking Docker anything
+      ansible.builtin.assert:
+        that:
+          - guarded.rc != 0
+          - "'DOCKER_HOST is set (tcp://cluster.invalid:2375)' in guarded.stdout"
+          - "'Read the local Docker daemon' not in guarded.stdout"
+        fail_msg: "{{ guarded.stdout_lines[-20:] }}"

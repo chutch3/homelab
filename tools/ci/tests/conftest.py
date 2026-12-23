@@ -143,12 +143,15 @@ def git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
-def run_ci(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def run_ci(
+    root: Path, *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run the real `ci` CLI as its own process against a repository."""
     return subprocess.run(
         [sys.executable, "-m", "ci.cli", *args, "--repo-root", str(root)],
         capture_output=True,
         text=True,
+        env=env,
     )
 
 

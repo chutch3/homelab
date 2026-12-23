@@ -256,3 +256,76 @@ class JsLanguage(Language):
             f"test:{group.tier.value}" if group.tier else "test"
             for group in suite.groups
         )
+
+
+class AnsibleLanguage(Language):
+    """Ansible projects, tested by playbooks named ``test-*.yml`` in each tier dir.
+
+    Every playbook in ``tests/<tier>/`` runs against that tier's inventory,
+    ``tests/<tier>/inventory/``; anything else a test needs is set in the playbook.
+
+    Attributes:
+        kind: Always ``SuiteKind.ANSIBLE``.
+        manifest: ``ansible.cfg``, which marks an Ansible project directory.
+    """
+
+    kind: ClassVar[SuiteKind] = SuiteKind.ANSIBLE
+    manifest: ClassVar[str] = "ansible.cfg"
+
+    def __init__(self, filesystem: AbstractFileSystem):
+        self._filesystem = filesystem
+
+    def find_suite(self, project_dir: Path) -> Suite | None:
+        """Describe the test playbooks in a project's tier dirs.
+
+        Args:
+            project_dir: Absolute path to the directory holding ``ansible.cfg``.
+
+        Returns:
+            A suite with a group for each ``tests/<tier>/test-*.yml``, or None
+            if there are none.
+        """
+        groups = [
+            TestGroup(tier, PurePosixPath(f"tests/{tier.value}/{Path(path).name}"))
+            for tier in Tier
+            for path in self._filesystem.glob(str(project_dir / "tests" / tier.value / "test-*.yml"))
+        ]
+        return Suite(kind=self.kind, groups=frozenset(groups)) if groups else None
+
+    def build_test_commands(
+        self, suite: Suite, opts: str, tier: Tier | None
+    ) -> list[list[str]]:
+        """Run each test playbook against its tier's inventory.
+
+        Args:
+            suite: The Ansible suite to run.
+            opts: Extra ``ansible-playbook`` arguments, as one shell-style string.
+            tier: Unused; the suite is already narrowed to the tiers to run.
+
+        Returns:
+            One ``uv run ansible-playbook`` per playbook, sorted by path.
+        """
+        return [
+            [
+                "uv",
+                "run",
+                "ansible-playbook",
+                "-i",
+                f"{path.parent}/inventory/",
+                str(path),
+                *shlex.split(opts),
+            ]
+            for path in sorted(group.path for group in suite.groups if group.path)
+        ]
+
+    def describe(self, suite: Suite) -> str:
+        """Name the suite's tiers, in the order they run.
+
+        Args:
+            suite: The Ansible suite about to run.
+
+        Returns:
+            The tiers joined by spaces, e.g. ``unit e2e``.
+        """
+        tiers = {group.tier for group in suite.groups}
+        return " ".join(tier.value for tier in Tier if tier in tiers)

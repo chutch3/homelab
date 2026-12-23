@@ -1,0 +1,51 @@
+---
+# Converge this machine with one enrolled playbook, then hold it to Molecule's sequence: a
+# second run and a check-mode run must change nothing, and the playbook's verify file must
+# pass. ssh and snmp read group_vars that are gitignored, so they are absent in CI.
+- name: Build the command for {{ enrolled.playbook }}
+  ansible.builtin.set_fact:
+    converge_argv:
+      - ansible-playbook
+      - --become
+      - -i
+      - "{{ ansible_root }}/inventory/"
+      - -i
+      - "{{ playbook_dir }}/inventory/"
+      - --limit
+      - test-manager
+      - --skip-tags
+      - ssh,snmp
+      - "{{ ansible_root }}/playbooks/{{ enrolled.playbook }}"
+
+- name: Converge with {{ enrolled.playbook }}
+  ansible.builtin.command:
+    argv: "{{ converge_argv }}"
+  environment: &converge_env
+    ANSIBLE_CONFIG: "{{ ansible_root }}/ansible.cfg"
+    ANSIBLE_NOCOLOR: "1"
+  register: first_run
+  changed_when: false
+
+- name: Run the enrolled playbook again — {{ enrolled.playbook }}
+  ansible.builtin.command:
+    argv: "{{ converge_argv }}"
+  environment: *converge_env
+  register: second_run
+  changed_when: false
+
+- name: Run the enrolled playbook in check mode — {{ enrolled.playbook }}
+  ansible.builtin.command:
+    argv: "{{ converge_argv + ['--check'] }}"
+  environment: *converge_env
+  register: check_run
+  changed_when: false
+
+- name: Assert neither later run would change anything — {{ enrolled.playbook }}
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/assert-no-change.yml"
+  loop: "{{ [second_run, check_run] }}"
+  loop_control:
+    loop_var: no_change_run
+    label: "{{ no_change_run.cmd[-1] }}"
+
+- name: Verify what the enrolled playbook converged — {{ enrolled.playbook }}
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/{{ enrolled.verify }}"
