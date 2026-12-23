@@ -6,6 +6,9 @@
   vars:
     # Grows as targets CI can converge become available; anything needing a real cluster
     # is run by hand against one.
+    # On a CI runner, bootstrap.yml converges only common, docker, cifs and nic: storage and
+    # tailscale are off without ISCSI_ENABLED and TAILSCALE_ENABLED, gpu needs a node labelled
+    # gpu, and ssh and snmp are skipped by tag. Idempotence and verify say nothing about those.
     enrolled_playbooks:
       - {playbook: bootstrap.yml, verify: verify-bootstrap.yml}
 
