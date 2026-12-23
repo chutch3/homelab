@@ -12,7 +12,6 @@
           ansible_root ~ '/playbooks/deploy/stacks.yml',
           '-e', 'stacks=' ~ (targets | default('')),
           '-e', 'stacks_root=' ~ playbook_dir ~ '/fixtures/' ~ fixture,
-          '-e', 'swarm_env_file=' ~ playbook_dir ~ '/fixtures/empty.env',
           '-e', 'register_dns=false',
           '-e', 'register_uptime=false',
           '-e', 'ansible_python_interpreter=' ~ ansible_playbook_python] + (extra_args | default([])) }}
