@@ -12,7 +12,7 @@
   failed_when: false
   changed_when: "'Removing' in stack_removal.stdout"
 
-- name: Wait until nothing of {{ remove_stacks | join(', ') }} is left
+- name: Wait until nothing of the removed stacks is left — {{ remove_stacks | join(', ') }}
   ansible.builtin.shell:
     cmd: "{% raw %}docker service ls --format '{{.Name}}'; docker network ls --format '{{.Name}}'{% endraw %}"
   environment:

@@ -7,11 +7,11 @@
       vars:
         no_change_run: {stdout: "{{ case.value }}", stdout_lines: "{{ case.value.splitlines() }}", cmd: [ansible-playbook, "{{ case.key }}.yml"]}
 
-    - name: Record that a run with {{ case.key }} was accepted
+    - name: Record that the verdict accepted a run it should reject — {{ case.key }}
       ansible.builtin.set_fact:
         accepted: "{{ accepted | default([]) + [case.key] }}"
   rescue:
-    - name: Assert the verdict rejected a run with {{ case.key }}, not something else failing
+    - name: Assert the verdict rejected the run, not something else failing — {{ case.key }}
       ansible.builtin.assert:
         that: "'was not a no-op' in ansible_failed_result.msg"
         fail_msg: "a run with {{ case.key }} failed for another reason: {{ ansible_failed_result.msg }}"

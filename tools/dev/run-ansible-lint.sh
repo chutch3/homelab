@@ -9,8 +9,8 @@ export ANSIBLE_CONFIG=ansible/ansible.cfg
 
 ansible_files=()
 for file in "$@"; do
-    # Check if the file is within ansible/playbooks or ansible/roles and is a YAML file
-    if [[ "$file" =~ ^ansible/(playbooks|roles)/.*\.(yml|yaml)$ ]]; then
+    # Ansible content: playbooks, roles, and the test playbooks with their shared tasks.
+    if [[ "$file" =~ ^ansible/(playbooks|roles)/.*\.(yml|yaml)$ || "$file" =~ ^ansible/tests/([^/]+/test-[^/]+|support/[^/]+|unit/fixtures/([^/]+|[^/]+/playbook))\.yml$ ]]; then
         ansible_files+=("$file")
     fi
 done

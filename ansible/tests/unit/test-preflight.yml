@@ -41,7 +41,8 @@
   tasks:
     - name: Run preflight role against fixture with a missing var
       block:
-        - ansible.builtin.include_role:
+        - name: Run preflight for a stack needing a missing env var
+          ansible.builtin.include_role:
             name: preflight
           vars:
             preflight_stack_path: "{{ playbook_dir }}/fixtures/requires-env"

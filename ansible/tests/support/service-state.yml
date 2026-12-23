@@ -28,7 +28,7 @@
   changed_when: false
   when: state_tasks.stdout_lines | length > 0
 
-- name: Read the health of {{ state_service }}'s container
+- name: Read the health of the running task's container — {{ state_service }}
   ansible.builtin.command:
     argv: [docker, inspect, --type, container, "{{ state_task.stdout.split() | last }}", --format, "{% raw %}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{% endraw %}"]
   environment:

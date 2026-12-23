@@ -10,7 +10,15 @@ exclude_paths:
   - .github/
   - .venv/
   - stacks/
-  - tests/
+  - ../tests/
+  - tests/*/inventory/
+  - tests/e2e/fixtures/
+  - tests/integration/fixtures/
+  - tests/unit/fixtures/dns-service/
+  - tests/unit/fixtures/no-preflight/
+  - tests/unit/fixtures/requires-env/
+  - tests/unit/fixtures/requires-label/
+  - tests/unit/fixtures/with-hooks/
   - docs/
   - coverage/
   - site/
@@ -32,6 +40,10 @@ kinds:
   - role: "ansible/roles/*/"
   - tasks: "ansible/roles/*/tasks/*.yml"
   - handlers: "ansible/roles/*/handlers/*.yml"
+  - playbook: "ansible/tests/*/test-*.yml"
+  - playbook: "ansible/tests/unit/fixtures/*/playbook.yml"
+  - tasks: "ansible/tests/support/*.yml"
+  - tasks: "ansible/tests/unit/fixtures/*.yml"
 
 # Skip specific rules that have false positives or minor issues
 skip_list:

@@ -3,7 +3,7 @@
 # Takes fixture (a dir under e2e/fixtures), targets (space-separated, empty for all) and
 # optional extra_args; leaves the run in `deploy`, which never fails the task itself. Modules run
 # with this run's Python, which has the Docker SDK; the inventory's /usr/bin/python3 may not.
-- name: Deploy {{ targets | default('every stack', true) }} from the {{ fixture }} fixture
+- name: "Deploy from a fixture — {{ fixture ~ ': ' ~ (targets | default('every stack', true)) }}"
   ansible.builtin.command:
     argv: >-
       {{ ['ansible-playbook',
