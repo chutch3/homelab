@@ -5,7 +5,7 @@ vars:
     PYTHON_VERSION: "3.12"
     REGISTRY_NAMESPACE: "${GITHUB_USERNAME}"
     # Hooks that judge only the files a change touches; whole-tree runs skip them.
-    CHANGED_FILES_ONLY_HOOKS: no-untagged-comments,ruff-check,ruff-format
+    CHANGED_FILES_ONLY_HOOKS: no-untagged-comments,ruff-check,ruff-format,zizmor
 
 dotenv: [".env"]
 

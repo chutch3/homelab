@@ -42,6 +42,12 @@ repos:
             args: [--fix]
           - id: ruff-format
 
+    # GitHub Actions: unpinned actions, broad token permissions, injection.
+    - repo: https://github.com/zizmorcore/zizmor-pre-commit
+      rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+      hooks:
+          - id: zizmor
+
     - repo: https://github.com/adrienverge/yamllint.git
       rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # frozen: v1.37.1
       hooks:
