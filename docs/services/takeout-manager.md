@@ -11,8 +11,8 @@ flowchart TD
     classDef exposed fill:#2d3748,stroke:#4299e1,stroke-width:2px,color:#fff,rx:5px,ry:5px;
     classDef internal fill:#1a202c,stroke:#718096,stroke-width:1px,color:#e2e8f0,rx:5px,ry:5px;
     classDef datastore fill:#2b6cb0,stroke:#63b3ed,stroke-width:2px,color:#fff,rx:8px,ry:8px;
-    takeout_manager["<b>takeout-manager</b><br/><i>takeout-manager:${TAKEOUT_MANAGER_IMAGE_TAG:-latest}</i>"]:::internal
-    takeout_worker["<b>takeout-worker</b><br/><i>takeout-worker:${TAKEOUT_MANAGER_IMAGE_TAG:-latest}</i>"]:::internal
+    takeout_manager["<b>takeout-manager</b><br/><i>takeout-manager:${IMAGE_TAG:-3.34.1}</i>"]:::internal
+    takeout_worker["<b>takeout-worker</b><br/><i>takeout-worker:${IMAGE_TAG:-3.34.1}</i>"]:::internal
 ```
 
 ---
@@ -33,7 +33,7 @@ sequenceDiagram
 
 ### takeout-manager
 
-**Image:** `${TAKEOUT_MANAGER_REGISTRY_URL:-ghcr.io}/${TAKEOUT_MANAGER_REGISTRY_NAMESPACE:-your-username}/takeout-manager:${TAKEOUT_MANAGER_IMAGE_TAG:-latest}`
+**Image:** `${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/takeout-manager:${IMAGE_TAG:-3.34.1}`
 
 
 | Property | Value |
@@ -48,19 +48,21 @@ sequenceDiagram
 TZ=${TZ:-UTC}
 PUID=${PUID:-1000}
 PGID=${PGID:-1000}
+APP_ARCHIVES_DIR=/downloads
 ```
 
 
 **Volumes:**
 
 - `takeout-manager-db:/app/db`
+- `takeout-downloads:/downloads:ro`
 
 
 ---
 
 ### takeout-worker
 
-**Image:** `${TAKEOUT_MANAGER_REGISTRY_URL:-ghcr.io}/${TAKEOUT_MANAGER_REGISTRY_NAMESPACE:-your-username}/takeout-worker:${TAKEOUT_MANAGER_IMAGE_TAG:-latest}`
+**Image:** `${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/takeout-worker:${IMAGE_TAG:-3.34.1}`
 
 
 | Property | Value |
@@ -81,6 +83,7 @@ MANAGER_URL=http://takeout-manager:8000
 
 **Volumes:**
 
+- `takeout-staging:/staging`
 - `takeout-downloads:/downloads`
 - `takeout-pictures:/pictures`
 - `takeout-videos:/videos`

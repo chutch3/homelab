@@ -12,6 +12,7 @@ flowchart TD
     classDef internal fill:#1a202c,stroke:#718096,stroke-width:1px,color:#e2e8f0,rx:5px,ry:5px;
     classDef datastore fill:#2b6cb0,stroke:#63b3ed,stroke-width:2px,color:#fff,rx:8px,ry:8px;
     prometheus["<b>prometheus</b><br/><i>prometheus:v2.55.0</i>"]:::internal
+    alertmanager["<b>alertmanager</b><br/><i>alertmanager:v0.27.0</i>"]:::internal
     grafana["<b>grafana</b><br/><i>grafana:11.1.4</i>"]:::internal
     cadvisor(["<b>cadvisor</b><br/><i>cadvisor:v0.49.1</i><br/>🔌 8080->8080"]):::exposed
     node_exporter(["<b>node-exporter</b><br/><i>node-exporter:v1.8.2</i><br/>🔌 9100->9100"]):::exposed
@@ -19,8 +20,8 @@ flowchart TD
     promtail["<b>promtail</b><br/><i>promtail:3.0.0</i>"]:::internal
     nvidia_gpu_exporter(["<b>nvidia-gpu-exporter</b><br/><i>dcgm-exporter:3.3.8-3.6.0-ubuntu22.04</i><br/>🔌 9400->9400"]):::exposed
     speedtest_exporter(["<b>speedtest-exporter</b><br/><i>speedtest-exporter:latest</i><br/>🔌 9798->9798"]):::exposed
-    iperf3_server(["<b>iperf3-server</b><br/><i>iperf3-server:${MONITORING_IMAGE_TAG:-latest}</i><br/>🔌 5201->5201"]):::exposed
-    iperf3_exporter(["<b>iperf3-exporter</b><br/><i>iperf3-exporter:${MONITORING_IMAGE_TAG:-latest}</i><br/>🔌 9579->9579"]):::exposed
+    iperf3_server["<b>iperf3-server</b><br/><i>iperf3-server:${IMAGE_TAG:-3.20.0}</i>"]:::internal
+    iperf3_exporter(["<b>iperf3-exporter</b><br/><i>iperf3-exporter:${IMAGE_TAG:-3.20.0}</i><br/>🔌 9579->9579"]):::exposed
 ```
 
 ---
@@ -31,6 +32,7 @@ flowchart TD
 sequenceDiagram
     autonumber
     participant prometheus as prometheus
+    participant alertmanager as alertmanager
     participant grafana as grafana
     participant cadvisor as cadvisor
     participant node_exporter as node-exporter
@@ -52,18 +54,60 @@ sequenceDiagram
 **Image:** `prom/prometheus:v2.55.0`
 
 
+**Command:** `['mkdir -p /tmp/targets && if [ "$${STATUS_PIPELINE_MINIO_ENABLED}" = "true" ] && [ -n "$${STATUS_PIPELINE_MINIO_HOST}" ]; then printf \'[{"targets":["%s"],"labels":{"instance":"nas"}}]\' "$${STATUS_PIPELINE_MINIO_HOST}" > /tmp/targets/minio.json; else echo \'[]\' > /tmp/targets/minio.json; fi && exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --web.console.libraries=/usr/share/prometheus/console_libraries --web.console.templates=/usr/share/prometheus/consoles\n']`
+
+
 | Property | Value |
 |----------|-------|
 | **Networks** | traefik-public |
 | **Depends on** | — |
 
 
+**Environment:**
+
+```
+STATUS_PIPELINE_MINIO_ENABLED=${STATUS_PIPELINE_MINIO_ENABLED:-false}
+STATUS_PIPELINE_MINIO_HOST=${STATUS_PIPELINE_MINIO_HOST:-}
+```
+
 
 **Volumes:**
 
 - `prometheus_data:/prometheus`
-- `./prometheus.yml:/etc/prometheus/prometheus.yml:ro`
 - `/var/run/docker.sock:/var/run/docker.sock:ro`
+
+
+---
+
+### alertmanager
+
+**Image:** `prom/alertmanager:v0.27.0`
+
+
+**Command:** `['sed -e "s|BASE_DOMAIN_PLACEHOLDER|$${BASE_DOMAIN}|g" -e "s|SMTP_USERNAME_PLACEHOLDER|$${ALERTMANAGER_SMTP_USERNAME}|g" -e "s|SMTP_PASSWORD_PLACEHOLDER|$${ALERTMANAGER_SMTP_PASSWORD}|g" -e "s|ALERT_TO_PLACEHOLDER|$${ALERTMANAGER_ALERT_TO}|g" -e "s|SMTP2GO_USERNAME_PLACEHOLDER|$${SMTP2GO_USERNAME}|g" -e "s|SMTP2GO_PASSWORD_PLACEHOLDER|$${SMTP2GO_PASSWORD}|g" /etc/alertmanager/alertmanager.tmpl.yml > /tmp/alertmanager.yml && exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager --web.external-url=https://alertmanager.$${BASE_DOMAIN}\n']`
+
+
+| Property | Value |
+|----------|-------|
+| **Networks** | traefik-public |
+| **Depends on** | — |
+
+
+**Environment:**
+
+```
+BASE_DOMAIN=${BASE_DOMAIN}
+ALERTMANAGER_SMTP_USERNAME=${ALERTMANAGER_SMTP_USERNAME}
+ALERTMANAGER_SMTP_PASSWORD=${ALERTMANAGER_SMTP_PASSWORD}
+ALERTMANAGER_ALERT_TO=${ALERTMANAGER_ALERT_TO}
+SMTP2GO_USERNAME=${SMTP2GO_USERNAME}
+SMTP2GO_PASSWORD=${SMTP2GO_PASSWORD}
+```
+
+
+**Volumes:**
+
+- `alertmanager_data:/alertmanager`
 
 
 ---
@@ -102,8 +146,6 @@ GF_SERVER_ROOT_URL=https://grafana.${BASE_DOMAIN}
 
 - `grafana_data:/var/lib/grafana`
 - `grafana_dashboards:/etc/grafana/provisioning/dashboards`
-- `./dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro`
-- `./dashboards/local:/etc/grafana/provisioning/dashboards-local:ro`
 
 
 ---
@@ -225,6 +267,7 @@ GF_SERVER_ROOT_URL=https://grafana.${BASE_DOMAIN}
 
 ```
 NVIDIA_VISIBLE_DEVICES=all
+NVIDIA_DRIVER_CAPABILITIES=compute,utility
 ```
 
 
@@ -255,14 +298,13 @@ SPEEDTEST_INTERVAL=1800
 
 ### iperf3-server
 
-**Image:** `${MONITORING_REGISTRY_URL:-ghcr.io}/${MONITORING_REGISTRY_NAMESPACE:-your-username}/iperf3-server:${MONITORING_IMAGE_TAG:-latest}`
+**Image:** `${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/iperf3-server:${IMAGE_TAG:-3.20.0}`
 
 
 | Property | Value |
 |----------|-------|
 | **Networks** | traefik-public |
 | **Depends on** | — |
-| **Ports** | External: 5201->5201 |
 
 
 
@@ -271,12 +313,12 @@ SPEEDTEST_INTERVAL=1800
 
 ### iperf3-exporter
 
-**Image:** `${MONITORING_REGISTRY_URL:-ghcr.io}/${MONITORING_REGISTRY_NAMESPACE:-your-username}/iperf3-exporter:${MONITORING_IMAGE_TAG:-latest}`
+**Image:** `${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/iperf3-exporter:${IMAGE_TAG:-3.20.0}`
 
 
 | Property | Value |
 |----------|-------|
-| **Networks** | default |
+| **Networks** | traefik-public |
 | **Depends on** | — |
 | **Ports** | External: 9579->9579 |
 
@@ -292,11 +334,12 @@ SPEEDTEST_INTERVAL=1800
 sankey-beta
     External Scope, cadvisor, 1
     External Scope, iperf3_exporter, 1
-    External Scope, iperf3_server, 1
     External Scope, node_exporter, 1
     External Scope, nvidia_gpu_exporter, 1
     External Scope, speedtest_exporter, 1
+    Net: traefik-public, alertmanager, 1
     Net: traefik-public, grafana, 1
+    Net: traefik-public, iperf3_server, 1
     Net: traefik-public, loki, 1
     Net: traefik-public, prometheus, 1
     Net: traefik-public, promtail, 1

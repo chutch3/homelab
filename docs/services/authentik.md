@@ -54,7 +54,7 @@ sequenceDiagram
 
 | Property | Value |
 |----------|-------|
-| **Networks** | authentik-internal |
+| **Networks** | authentik-internal, backups |
 | **Depends on** | — |
 
 
@@ -119,6 +119,7 @@ AUTHENTIK_POSTGRESQL__USER=authentik
 AUTHENTIK_POSTGRESQL__NAME=authentik
 AUTHENTIK_POSTGRESQL__PASSWORD=${AUTHENTIK_POSTGRES_PASSWORD}
 AUTHENTIK_SECRET_KEY=${AUTHENTIK_SECRET_KEY}
+BASE_DOMAIN=${BASE_DOMAIN}
 ```
 
 
@@ -153,6 +154,7 @@ AUTHENTIK_POSTGRESQL__USER=authentik
 AUTHENTIK_POSTGRESQL__NAME=authentik
 AUTHENTIK_POSTGRESQL__PASSWORD=${AUTHENTIK_POSTGRES_PASSWORD}
 AUTHENTIK_SECRET_KEY=${AUTHENTIK_SECRET_KEY}
+BASE_DOMAIN=${BASE_DOMAIN}
 ```
 
 
@@ -162,6 +164,7 @@ AUTHENTIK_SECRET_KEY=${AUTHENTIK_SECRET_KEY}
 - `media:/media`
 - `certs:/certs`
 - `custom-templates:/templates`
+- `{'type': 'bind', 'source': '/mnt/iscsi/app-data/authentik/blueprints', 'target': '/blueprints/homelab', 'read_only': True}`
 
 
 ---
@@ -185,6 +188,10 @@ AUTHENTIK_INSECURE=false
 AUTHENTIK_TOKEN=${AUTHENTIK_OUTPOST_TOKEN}
 ```
 
+
+**Volumes:**
+
+- `{'type': 'tmpfs', 'target': '/dev/shm', 'tmpfs': {'size': 536870912}}`
 
 
 ---
@@ -223,6 +230,7 @@ sankey-beta
     Net: authentik-internal, redis, 1
     Net: authentik-internal, server, 1
     Net: authentik-internal, worker, 1
+    Net: backups, postgresql, 1
     Net: traefik-public, proxy, 1
     Net: traefik-public, server, 1
 ```

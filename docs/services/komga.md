@@ -62,7 +62,7 @@ SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AUTHENTIK_USER_NAME_ATTRIBUTE=preferred_u
 **Volumes:**
 
 - `komga_config:/config`
-- `all_data:/data`
+- `downloads:/data/downloads`
 
 
 ---

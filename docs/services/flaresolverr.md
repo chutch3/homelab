@@ -52,10 +52,6 @@ HEADLESS=true
 ```
 
 
-**Volumes:**
-
-- `flaresolverr:/config`
-
 
 ---
 

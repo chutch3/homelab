@@ -57,7 +57,7 @@ DB_HOSTNAME=immich-postgres
 DB_USERNAME=${IMMICH_DB_USERNAME:-postgres}
 DB_PASSWORD=${IMMICH_DB_PASSWORD}
 DB_DATABASE_NAME=${IMMICH_DB_DATABASE_NAME:-immich}
-REDIS_HOSTNAME=valkey
+REDIS_HOSTNAME=immich_valkey
 TZ=${TZ:-UTC}
 UPLOAD_LOCATION=/usr/src/app/upload
 OAUTH_ENABLED=true
@@ -72,8 +72,8 @@ OAUTH_SCOPE=openid email profile
 
 **Volumes:**
 
-- `immich_upload:/usr/src/app/upload`
-- `all_data:/mnt/media/photos:ro`
+- `immich:/usr/src/app/upload`
+- `home_media:/mnt/media`
 - `/etc/localtime:/etc/localtime:ro`
 
 
@@ -94,6 +94,7 @@ OAUTH_SCOPE=openid email profile
 
 ```
 NVIDIA_VISIBLE_DEVICES=all
+NVIDIA_DRIVER_CAPABILITIES=compute,utility
 ```
 
 
@@ -133,7 +134,7 @@ NVIDIA_VISIBLE_DEVICES=all
 
 | Property | Value |
 |----------|-------|
-| **Networks** | traefik-public |
+| **Networks** | traefik-public, backups |
 | **Depends on** | — |
 
 
@@ -159,6 +160,7 @@ POSTGRES_INITDB_ARGS=--data-checksums
 
 ```mermaid
 sankey-beta
+    Net: backups, immich_postgres, 1
     Net: traefik-public, immich_machine_learning, 1
     Net: traefik-public, immich_postgres, 1
     Net: traefik-public, immich_server, 1

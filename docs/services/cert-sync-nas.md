@@ -34,10 +34,14 @@ sequenceDiagram
 **Image:** `neilpang/acme.sh`
 
 
-**Command:** `sh -c " apk add --no-cache openssh-client bash && mkdir -p /root/.ssh && if [ -f /ssh-key/id_rsa ]; then
+**Command:** `sh -c " echo 'Waiting for DNS...' && for i in 1 2 3 4 5 6; do
+  apk add --no-cache openssh-client bash && break;
+  echo 'DNS not ready, retrying in 10s...';
+  sleep 10;
+done && mkdir -p /root/.ssh && if [ -f /ssh-key/id_rsa ]; then
   cp /ssh-key/id_rsa /root/.ssh/id_rsa &&
   chmod 600 /root/.ssh/id_rsa;
-fi && chmod 700 /root/.ssh && echo 'Issuing certificate for nas.${BASE_DOMAIN:-example.com}...' && (acme.sh --issue --dns dns_cf -d nas.${BASE_DOMAIN:-example.com} --server letsencrypt || echo 'Certificate already exists, skipping...') && echo 'Running initial sync to NAS...' && /scripts/sync-nas-cert.sh && echo 'Installing crontab for weekly renewal and sync...' && echo '0 3 * * 0 acme.sh --renew -d nas.${BASE_DOMAIN:-example.com} && /scripts/sync-nas-cert.sh || exit 1' > /etc/crontabs/root && echo 'Starting cron daemon...' && crond -f "
+fi && chmod 700 /root/.ssh && echo 'Issuing certificate for nas.${BASE_DOMAIN:-example.com}...' && (acme.sh --issue --dns dns_cf -d nas.${BASE_DOMAIN:-example.com} --server letsencrypt || echo 'Certificate already exists, skipping...') && echo 'Running initial sync to NAS...' && /scripts/sync-nas-cert.sh && echo 'Installing crontab for weekly renewal and sync...' && echo '0 3 * * 0 acme.sh --renew -d nas.${BASE_DOMAIN:-example.com}; /scripts/sync-nas-cert.sh' > /etc/crontabs/root && echo 'Starting cron daemon...' && crond -f "
 `
 
 
@@ -56,14 +60,13 @@ NAS_USER=${NAS_USER:-root}
 CERT_DOMAIN=nas.${BASE_DOMAIN:-example.com}
 SSH_KEY_FILE=/root/.ssh/id_rsa
 TZ=${TZ:-America/New_York}
+COMMON_DIR=/scripts/common
 ```
 
 
 **Volumes:**
 
 - `acme_certs:/acme.sh`
-- `./sync-nas-cert.sh:/scripts/sync-nas-cert.sh:ro`
-- `./common:/scripts/common:ro`
 
 
 ---
