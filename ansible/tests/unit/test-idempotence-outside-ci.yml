@@ -1,5 +1,4 @@
 # ansible/tests/unit/test-idempotence-outside-ci.yml
-# The idempotence test converges the machine it runs on, so off a CI runner it must not.
 ---
 - name: "TEST: the idempotence test converges nothing outside CI"
   hosts: managers

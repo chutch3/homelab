@@ -1,6 +1,4 @@
 # ansible/tests/unit/test-assert-no-change.yml
-# The idempotence verdict: a run passes only if its recap shows this host changed,
-# failed and reached nothing it shouldn't.
 ---
 - name: "TEST: the idempotence verdict reads the run's recap"
   hosts: managers
