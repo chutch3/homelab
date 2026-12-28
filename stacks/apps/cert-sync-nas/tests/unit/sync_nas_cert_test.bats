@@ -4,7 +4,7 @@
 
 load test_helper
 
-SCRIPT="$BATS_TEST_DIRNAME/../../sync-nas-cert.sh"
+SCRIPT="${BATS_TEST_DIRNAME}/../../sync-nas-cert.sh"
 
 setup() {
     ACME_DIR="$(temp_make)"
