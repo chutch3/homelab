@@ -132,12 +132,18 @@ repos:
             language: system
             types: [python]
             files: ^stacks/monitoring/iperf3\-exporter/
+          - id: ty-ci
+            name: Type-check tools/ci (ty)
+            entry: uv run --frozen --project tools/ci --with ty==1.4.0 ty check --project tools/ci
+            language: system
+            types: [python]
+            files: ^tools/ci/
           - id: ty-root
             name: Type-check the root project (ty)
             entry: uv run --frozen --with ty==1.4.0 ty check --project .
             language: system
             types: [python]
-            exclude: ^(images/devbox/|stacks/apps/authentik/|stacks/apps/disktracker/backend/|stacks/apps/disktracker/collector/|stacks/apps/disktracker/listing_text/|stacks/apps/disktracker/|stacks/apps/fiber/app/|stacks/apps/takeout\-manager/manager/|stacks/apps/takeout\-manager/worker/|stacks/apps/tor\-browser/audio/|stacks/apps/warden/app/|stacks/monitoring/iperf3\-exporter/)
+            exclude: ^(images/devbox/|stacks/apps/authentik/|stacks/apps/disktracker/backend/|stacks/apps/disktracker/collector/|stacks/apps/disktracker/listing_text/|stacks/apps/disktracker/|stacks/apps/fiber/app/|stacks/apps/takeout\-manager/manager/|stacks/apps/takeout\-manager/worker/|stacks/apps/tor\-browser/audio/|stacks/apps/warden/app/|stacks/monitoring/iperf3\-exporter/|tools/ci/)
 
     - repo: https://github.com/adrienverge/yamllint.git
       rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # frozen: v1.37.1
