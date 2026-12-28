@@ -16,7 +16,7 @@ setup() {
 
     # Source after SSH_KEY_FILE is set to suppress the warning
     # shellcheck disable=SC1091
-    source "${BATS_TEST_DIRNAME}/../../../lib/ssh.sh"
+    source "${BATS_TEST_DIRNAME}/../../ssh.sh"
 }
 
 teardown() {

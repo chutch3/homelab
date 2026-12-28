@@ -7,7 +7,7 @@ load test_helper
 setup() {
     export TEST=true
     # shellcheck disable=SC1091
-    source "${BATS_TEST_DIRNAME}/../common/cert.sh"
+    source "${BATS_TEST_DIRNAME}/../../common/cert.sh"
 
     TEST_DIR="$(temp_make)"
     export TEST_DIR

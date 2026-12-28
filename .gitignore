@@ -21,8 +21,6 @@ lib64/
 # (lib/ here is the boilerplate venv ignore; ours is committed shared bash)
 !/lib/
 !/lib/**
-!/tests/unit/lib/
-!/tests/unit/lib/**
 parts/
 sdist/
 var/

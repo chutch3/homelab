@@ -20,7 +20,7 @@ setup() {
 
     # Source the script to get functions (but don't run main logic)
     export BATS_TEST_MODE=1
-    source "${BATS_TEST_DIRNAME}/../zim-manager.sh" 2>/dev/null || true
+    source "${BATS_TEST_DIRNAME}/../../zim-manager.sh" 2>/dev/null || true
 
     # Mock external commands by creating functions
     # These will be overridden in individual tests
@@ -44,17 +44,17 @@ teardown() {
 # ==============================================================================
 
 @test "zim-manager.sh should exist and be executable" {
-    [ -f "${BATS_TEST_DIRNAME}/../zim-manager.sh" ]
-    [ -x "${BATS_TEST_DIRNAME}/../zim-manager.sh" ]
+    [ -f "${BATS_TEST_DIRNAME}/../../zim-manager.sh" ]
+    [ -x "${BATS_TEST_DIRNAME}/../../zim-manager.sh" ]
 }
 
 @test "zim-manager.sh should have bash shebang" {
-    run head -n 1 "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run head -n 1 "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [[ "$output" =~ ^#!/.*bash ]]
 }
 
 @test "zim-manager.sh should use strict error handling" {
-    run grep "set -euo pipefail" "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run grep "set -euo pipefail" "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [ "$status" -eq 0 ]
 }
 
@@ -63,32 +63,32 @@ teardown() {
 # ==============================================================================
 
 @test "script should define cmd_wget wrapper" {
-    run grep "^cmd_wget()" "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run grep "^cmd_wget()" "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [ "$status" -eq 0 ]
 }
 
 @test "script should define cmd_sha256sum wrapper" {
-    run grep "^cmd_sha256sum()" "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run grep "^cmd_sha256sum()" "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [ "$status" -eq 0 ]
 }
 
 @test "script should define cmd_mail wrapper" {
-    run grep "^cmd_mail()" "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run grep "^cmd_mail()" "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [ "$status" -eq 0 ]
 }
 
 @test "script should define cmd_sed wrapper" {
-    run grep "^cmd_sed()" "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run grep "^cmd_sed()" "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [ "$status" -eq 0 ]
 }
 
 @test "script should define cmd_mv wrapper" {
-    run grep "^cmd_mv()" "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run grep "^cmd_mv()" "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [ "$status" -eq 0 ]
 }
 
 @test "script should define cmd_rm wrapper" {
-    run grep "^cmd_rm()" "${BATS_TEST_DIRNAME}/../zim-manager.sh"
+    run grep "^cmd_rm()" "${BATS_TEST_DIRNAME}/../../zim-manager.sh"
     [ "$status" -eq 0 ]
 }
 
