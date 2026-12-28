@@ -20,10 +20,10 @@ class TestInventory:
     @pytest.fixture
     def mock_languages(self):
         python = create_autospec(Language, instance=True)
-        python.manifest = "pyproject.toml"
+        python.marker = "pyproject.toml"
 
         js = create_autospec(Language, instance=True)
-        js.manifest = "package.json"
+        js.marker = "package.json"
         return (python, js)
 
     @pytest.fixture
@@ -33,7 +33,7 @@ class TestInventory:
         ):
             yield container.inventory()
 
-    def test_projects_groups_suites_by_manifest_dir(
+    def test_projects_groups_suites_by_marker_dir(
         self, subject, mock_git, mock_languages
     ):
         mock_git.locate.return_value = [
@@ -107,11 +107,11 @@ class TestInventory:
             PurePosixPath("stacks/apps/warden/app"),
         ]
 
-    def test_projects_find_the_project_a_nested_manifest_marks_once(
+    def test_projects_find_the_project_a_nested_marker_marks_once(
         self, container, mock_git
     ):
         bash = create_autospec(Language, instance=True)
-        bash.manifest = "tests/*/*.bats"
+        bash.marker = "tests/*/*.bats"
         bash.find_suite.return_value = SuiteFactory.build(
             kind=SuiteKind.BASH, groups=frozenset({TestGroup(Tier.UNIT, None)})
         )

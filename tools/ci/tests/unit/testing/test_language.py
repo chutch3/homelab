@@ -143,7 +143,7 @@ class TestPythonLanguage:
         assert subject.find_suite(ROOT / "stacks/apps/kiwix") is None
 
     def test_python_projects_are_marked_by_pyproject_toml(self, subject):
-        assert subject.manifest == "pyproject.toml"
+        assert subject.marker == "pyproject.toml"
         assert subject.kind == SuiteKind.PYTHON
 
     def test_build_test_commands_runs_pytest_on_the_groups_with_opts(self, subject):
@@ -307,7 +307,7 @@ class TestJsLanguage:
         )
 
     def test_js_projects_are_marked_by_package_json(self, subject):
-        assert subject.manifest == "package.json"
+        assert subject.marker == "package.json"
         assert subject.kind == SuiteKind.JS
 
     def test_find_suite_returns_none_with_tier_scripts_but_no_test_script(
@@ -388,7 +388,7 @@ class TestAnsibleLanguage:
             yield container.ansible_language()
 
     def test_ansible_projects_are_marked_by_ansible_cfg(self, subject):
-        assert subject.manifest == "ansible.cfg"
+        assert subject.marker == "ansible.cfg"
 
     def test_find_suite_returns_a_group_for_each_test_playbook_in_a_tier_dir(
         self, subject, filesystem
@@ -489,7 +489,7 @@ class TestBashLanguage:
             yield container.bash_language()
 
     def test_bash_projects_are_marked_by_bats_files_in_a_tier_dir(self, subject):
-        assert subject.manifest == "tests/*/*.bats"
+        assert subject.marker == "tests/*/*.bats"
         assert subject.kind == SuiteKind.BASH
 
     def test_find_suite_returns_a_group_for_each_tier_dir_holding_bats_files(

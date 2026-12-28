@@ -15,23 +15,23 @@ UNTIERED_LABEL = "all tests"
 
 
 class Language(ABC):
-    """A test ecosystem that recognizes projects by their manifest file.
+    """A test ecosystem that recognizes projects by the files that mark them.
 
     Attributes:
         kind: The suite kind this language produces.
-        manifest: Glob, relative to a project directory, of the files that mark
-            it, e.g. ``pyproject.toml``.
+        marker: Glob, relative to a project directory, of the files that mark
+            it: a manifest such as ``pyproject.toml``, or the tests themselves.
     """
 
     kind: ClassVar[SuiteKind]
-    manifest: ClassVar[str]
+    marker: ClassVar[str]
 
     @abstractmethod
     def find_suite(self, project_dir: Path) -> Suite | None:
         """Describe the suite in a project directory.
 
         Args:
-            project_dir: Absolute path to the directory holding the manifest.
+            project_dir: Absolute path to the project directory.
 
         Returns:
             The suite, or None if the project has no tests in this language.
@@ -66,17 +66,17 @@ class Language(ABC):
 
 
 class PythonLanguage(Language):
-    """A test ecosystem that recognizes projects by their manifest file.
+    """Python projects, tested by pytest in each tier dir.
 
     Attributes:
-        kind: The suite kind this language produces.
-        manifest: Filename that marks a project directory, e.g. ``pyproject.toml``.
+        kind: Always ``SuiteKind.PYTHON``.
+        marker: ``pyproject.toml``, which marks a Python project directory.
         test_compose: Filename of a compose file whose ``tests`` service the
             suite runs inside.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.PYTHON
-    manifest: ClassVar[str] = "pyproject.toml"
+    marker: ClassVar[str] = "pyproject.toml"
     test_compose: ClassVar[str] = "compose.test.yml"
 
     def __init__(self, filesystem: AbstractFileSystem):
@@ -86,7 +86,7 @@ class PythonLanguage(Language):
         """Describe the suite in a project directory.
 
         Args:
-            project_dir: Absolute path to the directory holding the manifest.
+            project_dir: Absolute path to the project directory.
 
         Returns:
             The suite, recording the project's test compose when it has one, or
@@ -194,11 +194,11 @@ class JsLanguage(Language):
 
     Attributes:
         kind: Always ``SuiteKind.JS``.
-        manifest: ``package.json``, which marks a JS project directory.
+        marker: ``package.json``, which marks a JS project directory.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.JS
-    manifest: ClassVar[str] = "package.json"
+    marker: ClassVar[str] = "package.json"
 
     def __init__(self, filesystem: AbstractFileSystem):
         self._filesystem = filesystem
@@ -214,7 +214,7 @@ class JsLanguage(Language):
             ``test:<tier>`` script, or None if there is no ``test`` script or
             ``package.json`` isn't valid JSON.
         """
-        path = project_dir / self.manifest
+        path = project_dir / self.marker
         try:
             content = json.loads(self._filesystem.read_text(str(path)))
         except json.JSONDecodeError:
@@ -288,11 +288,11 @@ class AnsibleLanguage(Language):
 
     Attributes:
         kind: Always ``SuiteKind.ANSIBLE``.
-        manifest: ``ansible.cfg``, which marks an Ansible project directory.
+        marker: ``ansible.cfg``, which marks an Ansible project directory.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.ANSIBLE
-    manifest: ClassVar[str] = "ansible.cfg"
+    marker: ClassVar[str] = "ansible.cfg"
 
     def __init__(self, filesystem: AbstractFileSystem):
         self._filesystem = filesystem
@@ -363,11 +363,11 @@ class BashLanguage(Language):
 
     Attributes:
         kind: Always ``SuiteKind.BASH``.
-        manifest: ``tests/*/*.bats``, the bats files in a tier dir.
+        marker: ``tests/*/*.bats``, the bats files in a tier dir.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.BASH
-    manifest: ClassVar[str] = "tests/*/*.bats"
+    marker: ClassVar[str] = "tests/*/*.bats"
 
     def __init__(self, filesystem: AbstractFileSystem):
         self._filesystem = filesystem
