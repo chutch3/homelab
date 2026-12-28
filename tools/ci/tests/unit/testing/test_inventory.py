@@ -4,13 +4,12 @@ from pathlib import PurePosixPath
 from unittest.mock import create_autospec
 
 import pytest
-from conftest import ROOT
-from dependency_injector import providers
-from factories import SuiteFactory
-
 from ci.git import Git
 from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.language import Language
+from conftest import ROOT
+from dependency_injector import providers
+from factories import SuiteFactory
 
 
 class TestInventory:
@@ -62,7 +61,9 @@ class TestInventory:
             )
         ]
 
-        mock_git.locate.assert_called_once_with(["**/pyproject.toml", "**/package.json"])
+        mock_git.locate.assert_called_once_with(
+            ["**/pyproject.toml", "**/package.json"]
+        )
         python.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
         js.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
 

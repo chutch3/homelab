@@ -132,7 +132,7 @@ class PythonLanguage(Language):
         """
         paths = sorted(str(group.path) for group in suite.groups if group.path)
         partial = ["-o", "addopts="] if tier else []
-        # e2e bind mounts resolve on the Docker host, so it never runs inside.
+        # note: e2e bind mounts resolve on the Docker host, so it never runs inside.
         on_host = any(group.tier == Tier.E2E for group in suite.groups)
         inside = (
             [
@@ -203,7 +203,7 @@ class JsLanguage(Language):
         if "test" not in scripts:
             return None
 
-        groups = [TestGroup(None, path=None)]  # the `test` script
+        groups = [TestGroup(None, path=None)]
         groups += [
             TestGroup(tier, path=None)
             for tier in Tier
@@ -244,7 +244,7 @@ class JsLanguage(Language):
         return " ".join(["npm", "run", *self.npm_scripts(suite)])
 
     def npm_scripts(self, suite: Suite) -> list[str]:
-        """Name the npm script for each group: ``test`` untiered, ``test:<tier>`` otherwise.
+        """Name each group's npm script: ``test`` untiered, ``test:<tier>`` otherwise.
 
         Args:
             suite: The JS suite to map.
@@ -288,7 +288,9 @@ class AnsibleLanguage(Language):
         groups = [
             TestGroup(tier, PurePosixPath(f"tests/{tier.value}/{Path(path).name}"))
             for tier in Tier
-            for path in self._filesystem.glob(str(project_dir / "tests" / tier.value / "test-*.yml"))
+            for path in self._filesystem.glob(
+                str(project_dir / "tests" / tier.value / "test-*.yml")
+            )
         ]
         return Suite(kind=self.kind, groups=frozenset(groups)) if groups else None
 

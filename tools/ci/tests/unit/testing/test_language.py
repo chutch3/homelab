@@ -4,10 +4,9 @@ import json
 from pathlib import PurePosixPath
 
 import pytest
-from conftest import ROOT
-
 from ci.models import Suite, SuiteKind, TestGroup, Tier
 from ci.testing.language import UNTIERED_LABEL
+from conftest import ROOT
 
 
 class TestPythonLanguage:
@@ -188,7 +187,6 @@ class TestPythonLanguage:
     def test_build_test_commands_keeps_e2e_on_the_host_and_clears_its_addopts(
         self, subject
     ):
-        # e2e bind mounts resolve on the Docker host, so it never runs inside.
         suite = Suite(
             kind=SuiteKind.PYTHON,
             groups=frozenset({TestGroup(Tier.E2E, PurePosixPath("tests/e2e"))}),
@@ -384,13 +382,17 @@ class TestAnsibleLanguage:
             groups=frozenset(
                 {
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml")),
-                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")),
+                    TestGroup(
+                        Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")
+                    ),
                     TestGroup(Tier.E2E, PurePosixPath("tests/e2e/test-deploy.yml")),
                 }
             ),
         )
 
-    def test_find_suite_ignores_files_that_are_not_test_playbooks(self, subject, filesystem):
+    def test_find_suite_ignores_files_that_are_not_test_playbooks(
+        self, subject, filesystem
+    ):
         filesystem.touch(f"{ROOT}/ansible/tests/unit/test-dns.yml")
         filesystem.touch(f"{ROOT}/ansible/tests/unit/inventory/hosts.yml")
         filesystem.touch(f"{ROOT}/ansible/tests/unit/fixtures/test-stub.yml")
@@ -401,7 +403,9 @@ class TestAnsibleLanguage:
 
         assert suite == Suite(
             kind=SuiteKind.ANSIBLE,
-            groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml"))}),
+            groups=frozenset(
+                {TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml"))}
+            ),
         )
 
     def test_find_suite_returns_none_without_test_playbooks(self, subject, filesystem):
@@ -417,14 +421,16 @@ class TestAnsibleLanguage:
             pytest.param("-v --diff", ["-v", "--diff"], id="opts"),
         ],
     )
-    def test_build_test_commands_runs_each_playbook_against_its_tiers_inventory_with_opts(
+    def test_build_test_commands_runs_each_playbook_on_its_tiers_inventory_with_opts(
         self, subject, opts, args
     ):
         suite = Suite(
             kind=SuiteKind.ANSIBLE,
             groups=frozenset(
                 {
-                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")),
+                    TestGroup(
+                        Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")
+                    ),
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml")),
                 }
             ),
@@ -442,7 +448,9 @@ class TestAnsibleLanguage:
             kind=SuiteKind.ANSIBLE,
             groups=frozenset(
                 {
-                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration/test-a.yml")),
+                    TestGroup(
+                        Tier.INTEGRATION, PurePosixPath("tests/integration/test-a.yml")
+                    ),
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-b.yml")),
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-c.yml")),
                 }
