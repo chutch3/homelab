@@ -37,3 +37,6 @@ addopts = [
     "--cov-report=html",
     "--cov-fail-under=90",
 ]
+
+[tool.uv]
+exclude-newer = "7 days"

@@ -5,7 +5,7 @@
 exclude: ^(tests/helpers/|stacks/apps/tor-browser/audio/vendor/jsmpeg/(jsmpeg\.min\.js|LICENSE)$)
 repos:
     - repo: https://github.com/pre-commit/pre-commit-hooks
-      rev: v6.0.0
+      rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
       hooks:
           - id: trailing-whitespace
             # Preserve the imported Rails source; compatibility changes are test-gated.
@@ -18,6 +18,8 @@ repos:
             name: Check Authentik blueprint YAML syntax
             files: ^stacks/apps/authentik/blueprints/.*\.ya?ml$
             args: [--unsafe] # Parse native blueprint tags without constructing them.
+          - id: check-toml
+          - id: check-merge-conflict
           - id: check-added-large-files
           - id: check-executables-have-shebangs
           - id: check-shebang-scripts-are-executable
@@ -26,26 +28,137 @@ repos:
             args: [--fix=lf]
             exclude: ^stacks/apps/projectmonitor/app/
 
+    # Hook revs must be commit SHAs: a tag can be moved to point at different code.
+    - repo: https://github.com/chutch3/agent-hooks
+      rev: 95eb081e2126471612f92132209b59709767c3eb  # frozen: v0.2.0
+      hooks:
+          - id: require-frozen-revs
+          # Comments say why they matter: important:, note:, hack:, warning:, todo:, fixme:.
+          - id: no-untagged-comments
+
+    # Python: lint (the rules in ruff.toml) and format the files a change touches.
+    - repo: https://github.com/astral-sh/ruff-pre-commit
+      rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
+      hooks:
+          - id: ruff-check
+            args: [--fix]
+          - id: ruff-format
+
+    # GitHub Actions: unpinned actions, broad token permissions, injection.
+    - repo: https://github.com/zizmorcore/zizmor-pre-commit
+      rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+      hooks:
+          - id: zizmor
+
+    # The root uv.lock stays in step with pyproject.toml.
+    - repo: https://github.com/astral-sh/uv-pre-commit
+      rev: a4082238db3c89d91d857df2399780762c2cdf73  # frozen: 0.13.13
+      hooks:
+          - id: uv-lock
+
+    # Python: type-check changed files with ty, each in its own uv project's environment.
+    - repo: local
+      hooks:
+          - id: ty-devbox
+            name: Type-check images/devbox (ty)
+            entry: uv run --frozen --project images/devbox --with ty==1.4.0 ty check --project images/devbox
+            language: system
+            types: [python]
+            files: ^images/devbox/
+          - id: ty-authentik
+            name: Type-check stacks/apps/authentik (ty)
+            entry: uv run --frozen --project stacks/apps/authentik --with ty==1.4.0 ty check --project stacks/apps/authentik
+            language: system
+            types: [python]
+            files: ^stacks/apps/authentik/
+          - id: ty-disktracker-backend
+            name: Type-check stacks/apps/disktracker/backend (ty)
+            entry: uv run --frozen --project stacks/apps/disktracker/backend --with ty==1.4.0 ty check --project stacks/apps/disktracker/backend
+            language: system
+            types: [python]
+            files: ^stacks/apps/disktracker/backend/
+          - id: ty-disktracker-collector
+            name: Type-check stacks/apps/disktracker/collector (ty)
+            entry: uv run --frozen --project stacks/apps/disktracker/collector --with ty==1.4.0 ty check --project stacks/apps/disktracker/collector
+            language: system
+            types: [python]
+            files: ^stacks/apps/disktracker/collector/
+          - id: ty-disktracker-listing-text
+            name: Type-check stacks/apps/disktracker/listing_text (ty)
+            entry: uv run --frozen --project stacks/apps/disktracker/listing_text --with ty==1.4.0 ty check --project stacks/apps/disktracker/listing_text
+            language: system
+            types: [python]
+            files: ^stacks/apps/disktracker/listing_text/
+          - id: ty-disktracker
+            name: Type-check stacks/apps/disktracker (ty)
+            entry: uv run --frozen --project stacks/apps/disktracker --with ty==1.4.0 ty check --project stacks/apps/disktracker
+            language: system
+            types: [python]
+            files: ^stacks/apps/disktracker/
+            exclude: ^(stacks/apps/disktracker/backend/|stacks/apps/disktracker/collector/|stacks/apps/disktracker/listing_text/)
+          - id: ty-fiber
+            name: Type-check stacks/apps/fiber/app (ty)
+            entry: uv run --frozen --project stacks/apps/fiber/app --with ty==1.4.0 ty check --project stacks/apps/fiber/app
+            language: system
+            types: [python]
+            files: ^stacks/apps/fiber/app/
+          - id: ty-takeout-manager
+            name: Type-check stacks/apps/takeout-manager/manager (ty)
+            entry: uv run --frozen --project stacks/apps/takeout-manager/manager --with ty==1.4.0 ty check --project stacks/apps/takeout-manager/manager
+            language: system
+            types: [python]
+            files: ^stacks/apps/takeout\-manager/manager/
+          - id: ty-takeout-manager-worker
+            name: Type-check stacks/apps/takeout-manager/worker (ty)
+            entry: uv run --frozen --project stacks/apps/takeout-manager/worker --with ty==1.4.0 ty check --project stacks/apps/takeout-manager/worker
+            language: system
+            types: [python]
+            files: ^stacks/apps/takeout\-manager/worker/
+          - id: ty-tor-browser-audio
+            name: Type-check stacks/apps/tor-browser/audio (ty)
+            entry: uv run --frozen --project stacks/apps/tor-browser/audio --with ty==1.4.0 ty check --project stacks/apps/tor-browser/audio
+            language: system
+            types: [python]
+            files: ^stacks/apps/tor\-browser/audio/
+          - id: ty-warden
+            name: Type-check stacks/apps/warden/app (ty)
+            entry: uv run --frozen --project stacks/apps/warden/app --with ty==1.4.0 ty check --project stacks/apps/warden/app
+            language: system
+            types: [python]
+            files: ^stacks/apps/warden/app/
+          - id: ty-iperf3-exporter
+            name: Type-check stacks/monitoring/iperf3-exporter (ty)
+            entry: uv run --frozen --project stacks/monitoring/iperf3-exporter --with ty==1.4.0 ty check --project stacks/monitoring/iperf3-exporter
+            language: system
+            types: [python]
+            files: ^stacks/monitoring/iperf3\-exporter/
+          - id: ty-root
+            name: Type-check the root project (ty)
+            entry: uv run --frozen --with ty==1.4.0 ty check --project .
+            language: system
+            types: [python]
+            exclude: ^(images/devbox/|stacks/apps/authentik/|stacks/apps/disktracker/backend/|stacks/apps/disktracker/collector/|stacks/apps/disktracker/listing_text/|stacks/apps/disktracker/|stacks/apps/fiber/app/|stacks/apps/takeout\-manager/manager/|stacks/apps/takeout\-manager/worker/|stacks/apps/tor\-browser/audio/|stacks/apps/warden/app/|stacks/monitoring/iperf3\-exporter/)
+
     - repo: https://github.com/adrienverge/yamllint.git
-      rev: v1.37.1
+      rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # frozen: v1.37.1
       hooks:
           - id: yamllint
             # Rails fixtures and configuration contain ERB, not standalone YAML.
             exclude: ^stacks/apps/projectmonitor/app/
 
     - repo: https://github.com/AleksaC/hadolint-py
-      rev: v2.14.0
+      rev: 458cb25edf664682e3e856a53a2f9af33e068297  # frozen: v2.14.0
       hooks:
           - id: hadolint
             args: ["--ignore", "DL3008", "--ignore", "DL3013"] # Ignore version pinning rules
 
     - repo: https://github.com/zricethezav/gitleaks
-      rev: v8.30.0
+      rev: 6eaad039603a4de39fddd1cf5f727391efe9974e  # frozen: v8.30.0
       hooks:
           - id: gitleaks
 
     - repo: https://github.com/python-jsonschema/check-jsonschema
-      rev: 0.31.0
+      rev: 3126ec61bc291f8b52a4214271e9411859bd7a6e  # frozen: 0.31.0
       hooks:
           - id: check-jsonschema
             name: Validate pre-flight.yml files
@@ -56,6 +169,26 @@ repos:
             name: Validate x-homelab stack manifests
             files: ^stacks/(apps/)?[^/]+/docker-compose\.yml$
             args: ["--schemafile", "schemas/stack-manifest.schema.json"]
+
+    - repo: local
+      hooks:
+          # Known vulnerabilities in the root lock's dependencies.
+          - id: uv-audit
+            name: Audit dependencies (uv audit)
+            # Pillow's ImageMath crash (GHSA-rr9w-vmjp-9cg9) has no fix yet; the docs build never
+            # uses ImageMath. Ignored only until a fixed release exists.
+            entry: uv audit --frozen --preview-features audit-command --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
+            language: system
+            files: ^(uv\.lock|pyproject\.toml)$
+            pass_filenames: false
+          # Chat text pasted into a file along with the code it came with.
+          - id: no-chat-artifacts
+            name: No chat artifacts
+            language: pygrep
+            entry: "(?i)(here'?s the (updated|revised|modified|complete|full) (code|version|file)|as an ai (language )?model|i hope this helps|let me know if you (need|want|have))"
+            types: [text]
+            exclude_types: [markdown]
+            exclude: ^\.pre-commit-config\.yaml$
 
     - repo: local
       hooks:

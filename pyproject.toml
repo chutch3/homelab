@@ -40,6 +40,8 @@ dev = [
 
 [tool.uv]
 package = false
+# Only resolve releases at least a week old: most malicious ones are pulled within days.
+exclude-newer = "7 days"
 
 [tool.uv.sources]
 ci = { path = "tools/ci", editable = true }

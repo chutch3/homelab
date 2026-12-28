@@ -1,0 +1,25 @@
+# The default secret rules, plus things copied from a developer's own machine into code
+# (github.com/chutch3/agent-hooks presets/gitleaks.toml). The gitleaks hook scans only the
+# lines a commit adds, so existing files are judged as they change.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "private-ipv4-address"
+description = "Private (RFC 1918) IPv4 address: configure hosts via env/config, use 192.0.2.x in examples"
+regex = '''\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b'''
+keywords = ["10.", "172.", "192.168."]
+
+[[rules]]
+id = "local-home-path"
+description = "Absolute path into a user's home directory"
+# The match starts at the character before the path: gitleaks' default allowlist drops any
+# finding that is a bare /home/... path, which would hide every Linux home directory.
+regex = '''[\s"'=:(,](?:/home|/Users)/[a-z_][a-z0-9_.-]*/'''
+keywords = ["/home/", "/Users/"]
+
+# The homes of the users inside this repo's images, not anyone's machine.
+[[rules.allowlists]]
+description = "Container users' home directories"
+regexes = ['''/home/(?:coder|rstudio)/''']
