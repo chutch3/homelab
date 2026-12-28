@@ -260,6 +260,13 @@ repos:
             files: ^tools/ci/ci/.*\.py$
             require_serial: true
 
+          - id: bats-in-a-tier
+            name: bats files sit in a tier dir, where ci test runs them
+            entry: ci test only runs bats files in <project>/tests/<tier>/; move these into one
+            language: fail
+            files: \.bats$
+            exclude: ^.+/tests/(unit|integration|e2e)/[^/]+\.bats$
+
           - id: check-stacks
             name: Stack tree invariants (declarations, healthchecks)
             entry: uv run ci check-stacks
