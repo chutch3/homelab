@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 from ci.git import Git
@@ -65,14 +65,12 @@ class SuiteRunner:
     def run(
         self,
         projects: list[TestProject],
-        python_opts: str,
-        js_opts: str,
+        opts: Mapping[SuiteKind, str],
         tier: Tier | None,
     ) -> int:
         if not projects:
             log.info("No matching test suites.")
             return 0
-        opts = {SuiteKind.PYTHON: python_opts, SuiteKind.JS: js_opts}
         failed = False
         for project in projects:
             project_dir = Path(self._root) / project.path

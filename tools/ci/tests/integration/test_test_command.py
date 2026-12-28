@@ -179,6 +179,46 @@ def test_test_leaves_a_bats_only_tier_out_of_a_python_projects_run(repo, tmp_pat
     ]
 
 
+def test_test_passes_bash_opts_to_bats(repo, tmp_path):
+    write_file(
+        repo, "stacks/apps/tool/tests/unit/tool_test.bats", "@test x { true; }\n"
+    )
+    calls = tmp_path / "calls.log"
+
+    result = run_ci(
+        repo,
+        "test",
+        "stacks/apps/tool",
+        "--bash-opts=--tap --jobs 2",
+        env=fake_tools(tmp_path, calls, "bats"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        f"{repo}/stacks/apps/tool bats tests/unit --tap --jobs 2"
+    ]
+
+
+def test_test_passes_ansible_opts_to_each_playbook(repo, tmp_path):
+    write_ansible_project(repo, "tests/unit/test-a.yml")
+    calls = tmp_path / "calls.log"
+
+    result = run_ci(
+        repo,
+        "test",
+        "ansible",
+        "--tier",
+        "unit",
+        "--ansible-opts=-v --diff",
+        env=fake_tools(tmp_path, calls, "uv"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        playbook_run(repo, "tests/unit/test-a.yml") + " -v --diff"
+    ]
+
+
 def projects(result: subprocess.CompletedProcess[str]) -> list[str]:
     """The project paths `ci test --list` printed."""
     return [entry["project"] for entry in json.loads(result.stdout)]

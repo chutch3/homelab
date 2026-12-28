@@ -43,6 +43,7 @@ WARDEN_APP = TestProject(
 )
 FIBER_APP = replace(WARDEN_APP, path=PurePosixPath("stacks/apps/fiber/app"))
 ALL_PROJECTS = [FIBER_APP, WARDEN_APP]
+NO_OPTS = {kind: "" for kind in SuiteKind}
 
 
 @pytest.fixture
@@ -145,7 +146,7 @@ def test_affected_command_propagates_the_error(subject_with_args, mock_stack_cat
         pytest.param(
             ["ci", "test"],
             call(None, None, since=None, all_if_changed=[]),
-            call(ALL_PROJECTS, python_opts="", js_opts="", tier=None),
+            call(ALL_PROJECTS, opts=NO_OPTS, tier=None),
             id="everything-when-no-path-is-given",
         ),
         pytest.param(
@@ -153,26 +154,42 @@ def test_affected_command_propagates_the_error(subject_with_args, mock_stack_cat
             call(
                 PurePosixPath("stacks/apps/warden"), None, since=None, all_if_changed=[]
             ),
-            call(ALL_PROJECTS, python_opts="", js_opts="", tier=None),
+            call(ALL_PROJECTS, opts=NO_OPTS, tier=None),
             id="a-path",
         ),
         pytest.param(
             ["ci", "test", "--tier", "unit"],
             call(None, Tier.UNIT, since=None, all_if_changed=[]),
-            call(ALL_PROJECTS, python_opts="", js_opts="", tier=Tier.UNIT),
+            call(ALL_PROJECTS, opts=NO_OPTS, tier=Tier.UNIT),
             id="a-tier",
         ),
         pytest.param(
             ["ci", "test", "--since", "origin/main", "--all-if-changed", "x/**"],
             call(None, None, since="origin/main", all_if_changed=["x/**"]),
-            call(ALL_PROJECTS, python_opts="", js_opts="", tier=None),
+            call(ALL_PROJECTS, opts=NO_OPTS, tier=None),
             id="since-a-ref",
         ),
         pytest.param(
-            ["ci", "test", "--python-opts=-x", "--js-opts=--bail"],
+            [
+                "ci",
+                "test",
+                "--python-opts=-x",
+                "--js-opts=--bail",
+                "--ansible-opts=-v",
+                "--bash-opts=--tap",
+            ],
             call(None, None, since=None, all_if_changed=[]),
-            call(ALL_PROJECTS, python_opts="-x", js_opts="--bail", tier=None),
-            id="python-and-js-opts",
+            call(
+                ALL_PROJECTS,
+                opts={
+                    SuiteKind.PYTHON: "-x",
+                    SuiteKind.JS: "--bail",
+                    SuiteKind.ANSIBLE: "-v",
+                    SuiteKind.BASH: "--tap",
+                },
+                tier=None,
+            ),
+            id="each-languages-opts",
         ),
     ],
 )

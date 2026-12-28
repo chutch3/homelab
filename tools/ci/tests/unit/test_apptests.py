@@ -103,7 +103,7 @@ class TestSuiteRunner:
         mock_python.build_test_commands.return_value = [["sh", "-c", "pwd > ran.txt"]]
         mock_python.describe.return_value = "unit"
 
-        result = subject.run([project], python_opts="-x", js_opts="", tier=Tier.UNIT)
+        result = subject.run([project], opts={SuiteKind.PYTHON: "-x"}, tier=Tier.UNIT)
 
         assert result == 0
         assert (project_dir / "ran.txt").read_text().strip() == str(project_dir)
@@ -124,12 +124,12 @@ class TestSuiteRunner:
             ["sh", "-c", "touch ran.txt"],
         ]
 
-        result = subject.run([project], python_opts="", js_opts="", tier=None)
+        result = subject.run([project], opts={}, tier=None)
 
         assert result == 1
         assert not (project_dir / "ran.txt").exists()
 
-    def test_run_gives_a_suite_without_an_opts_flag_no_extra_arguments(
+    def test_run_gives_each_suite_only_its_own_languages_opts(
         self, subject, mock_ansible, tmp_path
     ):
         (tmp_path / self.ANSIBLE).mkdir()
@@ -139,13 +139,17 @@ class TestSuiteRunner:
         )
         mock_ansible.build_test_commands.return_value = [["true"]]
 
-        result = subject.run([project], python_opts="-x", js_opts="--bail", tier=None)
+        result = subject.run(
+            [project],
+            opts={SuiteKind.PYTHON: "-x", SuiteKind.ANSIBLE: "-v"},
+            tier=None,
+        )
 
         assert result == 0
-        mock_ansible.build_test_commands.assert_called_once_with(suite, "", None)
+        mock_ansible.build_test_commands.assert_called_once_with(suite, "-v", None)
 
     def test_run_reports_when_there_is_nothing_to_run(self, subject, caplog):
-        result = subject.run([], python_opts="", js_opts="", tier=None)
+        result = subject.run([], opts={}, tier=None)
 
         assert result == 0
         assert caplog.messages == ["No matching test suites."]

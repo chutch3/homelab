@@ -16,7 +16,7 @@ from ci.containers import Container
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.git import Git, GitError
-from ci.models import Tier
+from ci.models import SuiteKind, Tier
 from ci.stackcheck import check_stacks
 from ci.testing.filters import SelectionError
 
@@ -62,8 +62,12 @@ def _cmd_test(
         return 0
     return suite_runner.run(
         projects,
-        python_opts=args.python_opts,
-        js_opts=args.js_opts,
+        opts={
+            SuiteKind.PYTHON: args.python_opts,
+            SuiteKind.JS: args.js_opts,
+            SuiteKind.ANSIBLE: args.ansible_opts,
+            SuiteKind.BASH: args.bash_opts,
+        },
         tier=args.tier,
     )
 
@@ -169,6 +173,20 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='"OPTS"',
         help="extra arguments passed to the npm test script, "
         'e.g. --js-opts="--bail" (use the = form)',
+    )
+    test.add_argument(
+        "--ansible-opts",
+        default="",
+        metavar='"OPTS"',
+        help="extra arguments passed to each ansible-playbook, "
+        'e.g. --ansible-opts="-v" (use the = form)',
+    )
+    test.add_argument(
+        "--bash-opts",
+        default="",
+        metavar='"OPTS"',
+        help="extra arguments passed to bats, "
+        'e.g. --bash-opts="--tap" (use the = form)',
     )
     test.add_argument(
         "--list",
