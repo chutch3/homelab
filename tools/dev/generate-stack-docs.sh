@@ -10,7 +10,7 @@ mkdir -p "${OUTPUT_DIR}"
 
 # dockumentor parses the compose file and draws the diagrams; the page layout is ours.
 render() {
-    uvx --quiet --from dockumentor==0.1.3 python "${REPO_ROOT}/tools/dev/render_stack_doc.py" "$1" "$2"
+    uv run --quiet --frozen --project "${REPO_ROOT}" python "${REPO_ROOT}/tools/dev/render_stack_doc.py" "$1" "$2"
 }
 
 

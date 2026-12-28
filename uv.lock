@@ -603,6 +603,20 @@ wheels = [
 ]
 
 [[package]]
+name = "dockumentor"
+version = "0.1.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+    { name = "jinja2" },
+    { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ff/ef/98769b0d7575350fe0a65883ab23bda8b5c28f601de09a35c75ae8041aee/dockumentor-0.1.3.tar.gz", hash = "sha256:1125c787685f8406697fa051e4c77dc740904768c3b8a1a51da50aea6fbf0e8b", size = 6949, upload-time = "2026-04-21T08:09:40.294Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9f/62/13ab32b7cd7f547f0aa4e0d8c8a91a8380d3e51c5cec14d5a88fbe65303d/dockumentor-0.1.3-py3-none-any.whl", hash = "sha256:0fa1724ea61fd10d943c2b04723b4d15999782ca99adf69b2c3c29ddd1ef99f7", size = 9347, upload-time = "2026-04-21T08:09:41.331Z" },
+]
+
+[[package]]
 name = "dotty-dict"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -713,6 +727,7 @@ dev = [
     { name = "check-jsonschema" },
     { name = "ci" },
     { name = "docker" },
+    { name = "dockumentor" },
     { name = "pre-commit" },
     { name = "pytest-httpserver" },
     { name = "python-semantic-release" },
@@ -747,6 +762,7 @@ dev = [
     { name = "check-jsonschema", specifier = ">=0.37.2" },
     { name = "ci", editable = "tools/ci" },
     { name = "docker", specifier = ">=7.1.0" },
+    { name = "dockumentor", specifier = "==0.1.3" },
     { name = "pre-commit", specifier = ">=3.2.2" },
     { name = "pytest-httpserver", specifier = ">=1.1" },
     { name = "python-semantic-release", specifier = ">=10.3.1" },
