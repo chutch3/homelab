@@ -53,8 +53,7 @@ TZ=${TZ}
 **Volumes:**
 
 - `whisparr_config:/config`
-- `torrents:/data/torrents`
-- `usenet:/data/usenet`
+- `downloads:/data/downloads`
 
 
 ---

@@ -31,7 +31,7 @@ sequenceDiagram
 
 ### kolibri
 
-**Image:** `${REGISTRY_URL:-ghcr.io}/${REGISTRY_NAMESPACE:-your-username}/kolibri-oidc:${IMAGE_TAG:-latest}`
+**Image:** `${REGISTRY:-ghcr.io}/${REGISTRY_NAMESPACE:-chutch3}/kolibri-oidc:${IMAGE_TAG:-latest}`
 
 
 | Property | Value |
@@ -47,6 +47,8 @@ TZ=${TZ:-UTC}
 PUID=${PUID:-1000}
 PGID=${PGID:-1000}
 KOLIBRI_HTTP_PORT=8080
+KOLIBRI_ZIP_CONTENT_PORT=8081
+KOLIBRI_ZIP_CONTENT_ORIGIN=https://kolibri-zip.${BASE_DOMAIN}
 CLIENT_ID=${KOLIBRI_OAUTH_CLIENT_ID}
 CLIENT_SECRET=${KOLIBRI_OAUTH_CLIENT_SECRET}
 KOLIBRI_OIDC_AUTHORIZATION_ENDPOINT=https://auth.${BASE_DOMAIN}/application/o/authorize/

@@ -109,7 +109,7 @@ ALLOWED_ORIGINS=https://excalidraw.${BASE_DOMAIN}
 
 | Property | Value |
 |----------|-------|
-| **Networks** | excalidraw-internal |
+| **Networks** | excalidraw-internal, backups |
 | **Depends on** | — |
 
 
@@ -134,6 +134,7 @@ POSTGRES_DB=excalidraw
 
 ```mermaid
 sankey-beta
+    Net: backups, excalidraw_db, 1
     Net: excalidraw-internal, excalidraw_db, 1
     Net: excalidraw-internal, excalidraw_storage, 1
     Net: traefik-public, excalidraw_room, 1
