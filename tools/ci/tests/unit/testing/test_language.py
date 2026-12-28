@@ -4,10 +4,9 @@ import json
 from pathlib import PurePosixPath
 
 import pytest
-from conftest import ROOT
-
 from ci.models import Suite, SuiteKind, TestGroup, Tier
 from ci.testing.language import UNTIERED_LABEL
+from conftest import ROOT
 
 
 class TestPythonLanguage:
@@ -121,8 +120,30 @@ class TestPythonLanguage:
             ),
         )
 
+    def test_find_suite_skips_a_tier_dir_without_python_tests(
+        self, subject, filesystem
+    ):
+        filesystem.touch(
+            f"{ROOT}/stacks/apps/disktracker/tests/unit/generate_test.bats"
+        )
+        filesystem.touch(f"{ROOT}/stacks/apps/disktracker/tests/e2e/test_ui.py")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/disktracker")
+
+        assert suite == Suite(
+            kind=SuiteKind.PYTHON,
+            groups=frozenset({TestGroup(Tier.E2E, PurePosixPath("tests/e2e"))}),
+        )
+
+    def test_find_suite_returns_none_when_no_tier_dir_holds_python_tests(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/stacks/apps/kiwix/tests/unit/zim_manager_test.bats")
+
+        assert subject.find_suite(ROOT / "stacks/apps/kiwix") is None
+
     def test_python_projects_are_marked_by_pyproject_toml(self, subject):
-        assert subject.manifest == "pyproject.toml"
+        assert subject.marker == "pyproject.toml"
         assert subject.kind == SuiteKind.PYTHON
 
     def test_build_test_commands_runs_pytest_on_the_groups_with_opts(self, subject):
@@ -188,7 +209,6 @@ class TestPythonLanguage:
     def test_build_test_commands_keeps_e2e_on_the_host_and_clears_its_addopts(
         self, subject
     ):
-        # e2e bind mounts resolve on the Docker host, so it never runs inside.
         suite = Suite(
             kind=SuiteKind.PYTHON,
             groups=frozenset({TestGroup(Tier.E2E, PurePosixPath("tests/e2e"))}),
@@ -287,7 +307,7 @@ class TestJsLanguage:
         )
 
     def test_js_projects_are_marked_by_package_json(self, subject):
-        assert subject.manifest == "package.json"
+        assert subject.marker == "package.json"
         assert subject.kind == SuiteKind.JS
 
     def test_find_suite_returns_none_with_tier_scripts_but_no_test_script(
@@ -368,7 +388,7 @@ class TestAnsibleLanguage:
             yield container.ansible_language()
 
     def test_ansible_projects_are_marked_by_ansible_cfg(self, subject):
-        assert subject.manifest == "ansible.cfg"
+        assert subject.marker == "ansible.cfg"
 
     def test_find_suite_returns_a_group_for_each_test_playbook_in_a_tier_dir(
         self, subject, filesystem
@@ -384,13 +404,17 @@ class TestAnsibleLanguage:
             groups=frozenset(
                 {
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml")),
-                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")),
+                    TestGroup(
+                        Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")
+                    ),
                     TestGroup(Tier.E2E, PurePosixPath("tests/e2e/test-deploy.yml")),
                 }
             ),
         )
 
-    def test_find_suite_ignores_files_that_are_not_test_playbooks(self, subject, filesystem):
+    def test_find_suite_ignores_files_that_are_not_test_playbooks(
+        self, subject, filesystem
+    ):
         filesystem.touch(f"{ROOT}/ansible/tests/unit/test-dns.yml")
         filesystem.touch(f"{ROOT}/ansible/tests/unit/inventory/hosts.yml")
         filesystem.touch(f"{ROOT}/ansible/tests/unit/fixtures/test-stub.yml")
@@ -401,7 +425,9 @@ class TestAnsibleLanguage:
 
         assert suite == Suite(
             kind=SuiteKind.ANSIBLE,
-            groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml"))}),
+            groups=frozenset(
+                {TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml"))}
+            ),
         )
 
     def test_find_suite_returns_none_without_test_playbooks(self, subject, filesystem):
@@ -417,14 +443,16 @@ class TestAnsibleLanguage:
             pytest.param("-v --diff", ["-v", "--diff"], id="opts"),
         ],
     )
-    def test_build_test_commands_runs_each_playbook_against_its_tiers_inventory_with_opts(
+    def test_build_test_commands_runs_each_playbook_on_its_tiers_inventory_with_opts(
         self, subject, opts, args
     ):
         suite = Suite(
             kind=SuiteKind.ANSIBLE,
             groups=frozenset(
                 {
-                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")),
+                    TestGroup(
+                        Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")
+                    ),
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml")),
                 }
             ),
@@ -442,9 +470,87 @@ class TestAnsibleLanguage:
             kind=SuiteKind.ANSIBLE,
             groups=frozenset(
                 {
-                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration/test-a.yml")),
+                    TestGroup(
+                        Tier.INTEGRATION, PurePosixPath("tests/integration/test-a.yml")
+                    ),
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-b.yml")),
                     TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-c.yml")),
+                }
+            ),
+        )
+
+        assert subject.describe(suite) == "unit integration"
+
+
+class TestBashLanguage:
+    @pytest.fixture
+    def subject(self, container, filesystem):
+        with container.override_providers(filesystem=filesystem):
+            yield container.bash_language()
+
+    def test_bash_projects_are_marked_by_bats_files_in_a_tier_dir(self, subject):
+        assert subject.marker == "tests/*/*.bats"
+        assert subject.kind == SuiteKind.BASH
+
+    def test_find_suite_returns_a_group_for_each_tier_dir_holding_bats_files(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/stacks/apps/kiwix/tests/unit/zim_manager_test.bats")
+        filesystem.touch(f"{ROOT}/stacks/apps/kiwix/tests/unit/setup_test.bats")
+        filesystem.touch(f"{ROOT}/stacks/apps/kiwix/tests/integration/nas_test.bats")
+        filesystem.touch(f"{ROOT}/stacks/apps/kiwix/tests/e2e/test_ui.py")
+
+        suite = subject.find_suite(ROOT / "stacks/apps/kiwix")
+
+        assert suite == Suite(
+            kind=SuiteKind.BASH,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit")),
+                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration")),
+                }
+            ),
+        )
+
+    def test_find_suite_returns_none_without_bats_files_in_a_tier_dir(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/stacks/apps/kiwix/tests/helper_test.bats")
+        filesystem.touch(f"{ROOT}/stacks/apps/kiwix/tests/unit/test_helper.bash")
+
+        assert subject.find_suite(ROOT / "stacks/apps/kiwix") is None
+
+    @pytest.mark.parametrize(
+        "opts,args",
+        [
+            pytest.param("", [], id="no-opts"),
+            pytest.param("--tap --jobs 2", ["--tap", "--jobs", "2"], id="opts"),
+        ],
+    )
+    def test_build_test_commands_runs_bats_on_the_tier_dirs_with_opts(
+        self, subject, opts, args
+    ):
+        suite = Suite(
+            kind=SuiteKind.BASH,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit")),
+                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration")),
+                }
+            ),
+        )
+
+        commands = subject.build_test_commands(suite, opts, None)
+
+        assert commands == [["bats", "tests/integration", "tests/unit", *args]]
+
+    def test_describe_names_the_suites_tiers_in_run_order(self, subject):
+        suite = Suite(
+            kind=SuiteKind.BASH,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration")),
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit")),
                 }
             ),
         )

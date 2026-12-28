@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 from ci.git import Git
@@ -15,7 +15,10 @@ log = logging.getLogger(__name__)
 
 
 class SuiteRunner:
-    """Chooses the test projects a run covers, and runs their suites in each project's directory."""
+    """Chooses the test projects a run covers, and runs their suites.
+
+    Each suite runs in its project's directory.
+    """
 
     def __init__(
         self,
@@ -55,19 +58,19 @@ class SuiteRunner:
             SelectionError: No project is at or under ``path``.
         """
         changed = self._git.changed_files(since, all_if_changed)
-        return by_tier(by_changes(by_path(self._inventory.test_projects(), path), changed), tier)
+        return by_tier(
+            by_changes(by_path(self._inventory.test_projects(), path), changed), tier
+        )
 
     def run(
         self,
         projects: list[TestProject],
-        python_opts: str,
-        js_opts: str,
+        opts: Mapping[SuiteKind, str],
         tier: Tier | None,
     ) -> int:
         if not projects:
             log.info("No matching test suites.")
             return 0
-        opts = {SuiteKind.PYTHON: python_opts, SuiteKind.JS: js_opts}
         failed = False
         for project in projects:
             project_dir = Path(self._root) / project.path
@@ -78,7 +81,9 @@ class SuiteRunner:
                     if language.kind == suite.kind
                 )
                 log.info("==> %s : %s", project.path, language.describe(suite))
-                for argv in language.build_test_commands(suite, opts.get(suite.kind, ""), tier):
+                for argv in language.build_test_commands(
+                    suite, opts.get(suite.kind, ""), tier
+                ):
                     if subprocess.run(argv, cwd=project_dir, check=False).returncode:
                         failed = True
                         break

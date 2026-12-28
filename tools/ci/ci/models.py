@@ -1,15 +1,16 @@
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import PurePosixPath
 
 
-class SuiteKind(str, Enum):
+class SuiteKind(StrEnum):
     PYTHON = "python"
     JS = "js"
     ANSIBLE = "ansible"
+    BASH = "bash"
 
 
-class Tier(str, Enum):
+class Tier(StrEnum):
     UNIT = "unit"
     INTEGRATION = "integration"
     E2E = "e2e"
@@ -25,7 +26,7 @@ class TestGroup:
             default (e.g. a JS tier's ``test:<tier>`` script).
     """
 
-    __test__ = False  # not a pytest test class, despite the name
+    __test__ = False  # note: not a pytest test class, despite the name
 
     tier: Tier | None
     path: PurePosixPath | None
@@ -51,7 +52,7 @@ class Suite:
 class TestProject:
     """A directory with test suites, run from that directory."""
 
-    __test__ = False  # not a pytest test class, despite the name
+    __test__ = False  # note: not a pytest test class, despite the name
 
     path: PurePosixPath
     suites: frozenset[Suite]

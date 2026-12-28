@@ -5,7 +5,7 @@ vars:
     PYTHON_VERSION: "3.12"
     REGISTRY_NAMESPACE: "${GITHUB_USERNAME}"
     # Hooks that judge only the files a change touches; whole-tree runs skip them.
-    CHANGED_FILES_ONLY_HOOKS: no-untagged-comments,ruff-check,ruff-format,zizmor,ty-devbox,ty-authentik,ty-disktracker-backend,ty-disktracker-collector,ty-disktracker-listing-text,ty-disktracker,ty-fiber,ty-takeout-manager,ty-takeout-manager-worker,ty-tor-browser-audio,ty-warden,ty-iperf3-exporter,ty-root
+    CHANGED_FILES_ONLY_HOOKS: no-untagged-comments,ruff-check,ruff-format,zizmor,ty-devbox,ty-authentik,ty-disktracker-backend,ty-disktracker-collector,ty-disktracker-listing-text,ty-disktracker,ty-fiber,ty-takeout-manager,ty-takeout-manager-worker,ty-tor-browser-audio,ty-warden,ty-iperf3-exporter,ty-ci,ty-root
 
 dotenv: [".env"]
 
@@ -105,7 +105,7 @@ tasks:
             - echo "🧪 Running shell unit tests with coverage..."
             - mkdir -p coverage
             - rm -rf /tmp/bats-run-* 2>/dev/null || true
-            - kcov --bash-method=DEBUG --include-pattern=lib,stacks --exclude-pattern=/usr,/tmp,/var coverage/unit bats --jobs 1 stacks/apps/*/tests/*.bats tests/unit/lib/*.bats
+            - kcov --bash-method=DEBUG --include-pattern=lib,stacks --exclude-pattern=/usr,/tmp,/var coverage/unit bats --jobs 1 stacks/apps/*/tests/unit/*.bats lib/tests/unit/*.bats
             - echo "📊 Merging coverage reports..."
             - kcov --merge coverage/merged coverage/unit
             - echo "✅ Shell tests completed [Coverage report](coverage/merged/index.html)"
@@ -135,7 +135,7 @@ tasks:
         desc: Run core tests with faster execution
         cmds:
             - echo "🧪 Running unit tests..."
-            - bats --tap stacks/apps/*/tests/*.bats tests/unit/lib/*.bats
+            - bats --tap stacks/apps/*/tests/unit/*.bats lib/tests/unit/*.bats
 
     test-local:
         desc: Run local-only tests (requires Docker)

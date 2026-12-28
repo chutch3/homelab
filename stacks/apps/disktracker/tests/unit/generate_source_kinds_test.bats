@@ -21,7 +21,7 @@ echo "${STUB_KINDS:-{\"shopify\": {\"label\": \"Shopify\"}}}"
 EOF
     chmod +x "${TEST_DIR}/bin/uv"
     export PATH="${TEST_DIR}/bin:${PATH}"
-    SCRIPT="${BATS_TEST_DIRNAME}/../scripts/generate-source-kinds.sh"
+    SCRIPT="${BATS_TEST_DIRNAME}/../../scripts/generate-source-kinds.sh"
     KINDS="${DISKTRACKER_APP_DIR}/backend/disktracker/source_kinds.json"
 }
 

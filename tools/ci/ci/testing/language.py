@@ -15,22 +15,23 @@ UNTIERED_LABEL = "all tests"
 
 
 class Language(ABC):
-    """A test ecosystem that recognizes projects by their manifest file.
+    """A test ecosystem that recognizes projects by the files that mark them.
 
     Attributes:
         kind: The suite kind this language produces.
-        manifest: Filename that marks a project directory, e.g. ``pyproject.toml``.
+        marker: Glob, relative to a project directory, of the files that mark
+            it: a manifest such as ``pyproject.toml``, or the tests themselves.
     """
 
     kind: ClassVar[SuiteKind]
-    manifest: ClassVar[str]
+    marker: ClassVar[str]
 
     @abstractmethod
     def find_suite(self, project_dir: Path) -> Suite | None:
         """Describe the suite in a project directory.
 
         Args:
-            project_dir: Absolute path to the directory holding the manifest.
+            project_dir: Absolute path to the project directory.
 
         Returns:
             The suite, or None if the project has no tests in this language.
@@ -65,17 +66,17 @@ class Language(ABC):
 
 
 class PythonLanguage(Language):
-    """A test ecosystem that recognizes projects by their manifest file.
+    """Python projects, tested by pytest in each tier dir.
 
     Attributes:
-        kind: The suite kind this language produces.
-        manifest: Filename that marks a project directory, e.g. ``pyproject.toml``.
+        kind: Always ``SuiteKind.PYTHON``.
+        marker: ``pyproject.toml``, which marks a Python project directory.
         test_compose: Filename of a compose file whose ``tests`` service the
             suite runs inside.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.PYTHON
-    manifest: ClassVar[str] = "pyproject.toml"
+    marker: ClassVar[str] = "pyproject.toml"
     test_compose: ClassVar[str] = "compose.test.yml"
 
     def __init__(self, filesystem: AbstractFileSystem):
@@ -85,25 +86,32 @@ class PythonLanguage(Language):
         """Describe the suite in a project directory.
 
         Args:
-            project_dir: Absolute path to the directory holding the manifest.
+            project_dir: Absolute path to the project directory.
 
         Returns:
             The suite, recording the project's test compose when it has one, or
-            None if the project has no tests in this language.
+            None if the project has no tests in this language. A tier dir counts
+            only if it holds Python tests, since another language's suite (e.g.
+            bats) may share the project's ``tests/``.
         """
         tests_dir = project_dir / "tests"
 
         if not self._filesystem.isdir(str(tests_dir)):
             return None
 
+        tier_dirs = [
+            tier for tier in Tier if self._filesystem.isdir(str(tests_dir / tier.value))
+        ]
         groups = [
             TestGroup(tier=tier, path=PurePosixPath(f"{tests_dir.name}/{tier.value}"))
-            for tier in Tier
-            if self._filesystem.isdir(str(tests_dir / tier.value))
+            for tier in tier_dirs
+            if self._holds_python_tests(tests_dir / tier.value)
         ]
 
-        if len(groups) == 0:
+        if not tier_dirs:
             groups.append(TestGroup(None, path=None))
+        elif not groups:
+            return None
 
         compose = (
             PurePosixPath(self.test_compose)
@@ -111,6 +119,20 @@ class PythonLanguage(Language):
             else None
         )
         return Suite(kind=self.kind, groups=frozenset(groups), compose=compose)
+
+    def _holds_python_tests(self, tier_dir: Path) -> bool:
+        """Whether pytest would collect anything under a tier dir.
+
+        Args:
+            tier_dir: Absolute path to one ``tests/<tier>`` dir.
+
+        Returns:
+            True if it holds a ``test_*.py`` or ``*_test.py`` at any depth.
+        """
+        return any(
+            self._filesystem.glob(str(tier_dir / "**" / pattern))
+            for pattern in ("test_*.py", "*_test.py")
+        )
 
     def build_test_commands(
         self, suite: Suite, opts: str, tier: Tier | None
@@ -132,7 +154,7 @@ class PythonLanguage(Language):
         """
         paths = sorted(str(group.path) for group in suite.groups if group.path)
         partial = ["-o", "addopts="] if tier else []
-        # e2e bind mounts resolve on the Docker host, so it never runs inside.
+        # note: e2e bind mounts resolve on the Docker host, so it never runs inside.
         on_host = any(group.tier == Tier.E2E for group in suite.groups)
         inside = (
             [
@@ -172,11 +194,11 @@ class JsLanguage(Language):
 
     Attributes:
         kind: Always ``SuiteKind.JS``.
-        manifest: ``package.json``, which marks a JS project directory.
+        marker: ``package.json``, which marks a JS project directory.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.JS
-    manifest: ClassVar[str] = "package.json"
+    marker: ClassVar[str] = "package.json"
 
     def __init__(self, filesystem: AbstractFileSystem):
         self._filesystem = filesystem
@@ -192,7 +214,7 @@ class JsLanguage(Language):
             ``test:<tier>`` script, or None if there is no ``test`` script or
             ``package.json`` isn't valid JSON.
         """
-        path = project_dir / self.manifest
+        path = project_dir / self.marker
         try:
             content = json.loads(self._filesystem.read_text(str(path)))
         except json.JSONDecodeError:
@@ -203,7 +225,7 @@ class JsLanguage(Language):
         if "test" not in scripts:
             return None
 
-        groups = [TestGroup(None, path=None)]  # the `test` script
+        groups = [TestGroup(None, path=None)]
         groups += [
             TestGroup(tier, path=None)
             for tier in Tier
@@ -244,7 +266,7 @@ class JsLanguage(Language):
         return " ".join(["npm", "run", *self.npm_scripts(suite)])
 
     def npm_scripts(self, suite: Suite) -> list[str]:
-        """Name the npm script for each group: ``test`` untiered, ``test:<tier>`` otherwise.
+        """Name each group's npm script: ``test`` untiered, ``test:<tier>`` otherwise.
 
         Args:
             suite: The JS suite to map.
@@ -266,11 +288,11 @@ class AnsibleLanguage(Language):
 
     Attributes:
         kind: Always ``SuiteKind.ANSIBLE``.
-        manifest: ``ansible.cfg``, which marks an Ansible project directory.
+        marker: ``ansible.cfg``, which marks an Ansible project directory.
     """
 
     kind: ClassVar[SuiteKind] = SuiteKind.ANSIBLE
-    manifest: ClassVar[str] = "ansible.cfg"
+    marker: ClassVar[str] = "ansible.cfg"
 
     def __init__(self, filesystem: AbstractFileSystem):
         self._filesystem = filesystem
@@ -288,7 +310,9 @@ class AnsibleLanguage(Language):
         groups = [
             TestGroup(tier, PurePosixPath(f"tests/{tier.value}/{Path(path).name}"))
             for tier in Tier
-            for path in self._filesystem.glob(str(project_dir / "tests" / tier.value / "test-*.yml"))
+            for path in self._filesystem.glob(
+                str(project_dir / "tests" / tier.value / "test-*.yml")
+            )
         ]
         return Suite(kind=self.kind, groups=frozenset(groups)) if groups else None
 
@@ -326,6 +350,69 @@ class AnsibleLanguage(Language):
 
         Returns:
             The tiers joined by spaces, e.g. ``unit e2e``.
+        """
+        tiers = {group.tier for group in suite.groups}
+        return " ".join(tier.value for tier in Tier if tier in tiers)
+
+
+class BashLanguage(Language):
+    """Bash projects, tested by bats files in each tier dir.
+
+    Bash has no manifest, so the bats files mark the project: any dir whose
+    ``tests/<tier>/`` holds a ``*.bats`` file.
+
+    Attributes:
+        kind: Always ``SuiteKind.BASH``.
+        marker: ``tests/*/*.bats``, the bats files in a tier dir.
+    """
+
+    kind: ClassVar[SuiteKind] = SuiteKind.BASH
+    marker: ClassVar[str] = "tests/*/*.bats"
+
+    def __init__(self, filesystem: AbstractFileSystem):
+        self._filesystem = filesystem
+
+    def find_suite(self, project_dir: Path) -> Suite | None:
+        """Describe the tier dirs that hold bats files.
+
+        Args:
+            project_dir: Absolute path to the project directory.
+
+        Returns:
+            A suite with a group for each ``tests/<tier>/`` holding a
+            ``*.bats`` file, or None if there are none.
+        """
+        groups = [
+            TestGroup(tier, PurePosixPath(f"tests/{tier.value}"))
+            for tier in Tier
+            if self._filesystem.glob(str(project_dir / "tests" / tier.value / "*.bats"))
+        ]
+        return Suite(kind=self.kind, groups=frozenset(groups)) if groups else None
+
+    def build_test_commands(
+        self, suite: Suite, opts: str, tier: Tier | None
+    ) -> list[list[str]]:
+        """Run bats once over every tier dir in the suite.
+
+        Args:
+            suite: The bash suite to run.
+            opts: Extra ``bats`` arguments, as one shell-style string.
+            tier: Unused; the suite is already narrowed to the tiers to run.
+
+        Returns:
+            A single ``bats`` command over the tier dirs, sorted by path.
+        """
+        paths = sorted(str(group.path) for group in suite.groups if group.path)
+        return [["bats", *paths, *shlex.split(opts)]]
+
+    def describe(self, suite: Suite) -> str:
+        """Name the suite's tiers, in the order they run.
+
+        Args:
+            suite: The bash suite about to run.
+
+        Returns:
+            The tiers joined by spaces, e.g. ``unit integration``.
         """
         tiers = {group.tier for group in suite.groups}
         return " ".join(tier.value for tier in Tier if tier in tiers)

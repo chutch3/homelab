@@ -6,7 +6,7 @@ load test_helper
 
 setup() {
     export TEST=true
-    local bundle_dir="${BATS_TEST_DIRNAME}/../common"
+    local bundle_dir="${BATS_TEST_DIRNAME}/../../common"
     # shellcheck disable=SC1091
     source "${bundle_dir}/ssh.sh"
     # shellcheck disable=SC1091

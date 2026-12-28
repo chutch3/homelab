@@ -33,7 +33,7 @@ echo "${STUB_CLIENT:-generated}" > "${output}/__init__.py"
 EOF
     chmod +x "${TEST_DIR}/bin/uv" "${TEST_DIR}/bin/uvx"
     export PATH="${TEST_DIR}/bin:${PATH}"
-    SCRIPT="${BATS_TEST_DIRNAME}/../scripts/generate-api-client.sh"
+    SCRIPT="${BATS_TEST_DIRNAME}/../../scripts/generate-api-client.sh"
     CLIENT="${DISKTRACKER_APP_DIR}/collector/disktracker_api"
 }
 

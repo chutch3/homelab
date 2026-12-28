@@ -4,13 +4,12 @@ from pathlib import PurePosixPath
 from unittest.mock import create_autospec
 
 import pytest
-from conftest import ROOT
-from dependency_injector import providers
-from factories import SuiteFactory
-
 from ci.git import Git
 from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.testing.language import Language
+from conftest import ROOT
+from dependency_injector import providers
+from factories import SuiteFactory
 
 
 class TestInventory:
@@ -21,10 +20,10 @@ class TestInventory:
     @pytest.fixture
     def mock_languages(self):
         python = create_autospec(Language, instance=True)
-        python.manifest = "pyproject.toml"
+        python.marker = "pyproject.toml"
 
         js = create_autospec(Language, instance=True)
-        js.manifest = "package.json"
+        js.marker = "package.json"
         return (python, js)
 
     @pytest.fixture
@@ -34,7 +33,7 @@ class TestInventory:
         ):
             yield container.inventory()
 
-    def test_projects_groups_suites_by_manifest_dir(
+    def test_projects_groups_suites_by_marker_dir(
         self, subject, mock_git, mock_languages
     ):
         mock_git.locate.return_value = [
@@ -62,7 +61,9 @@ class TestInventory:
             )
         ]
 
-        mock_git.locate.assert_called_once_with(["**/pyproject.toml", "**/package.json"])
+        mock_git.locate.assert_called_once_with(
+            ["**/pyproject.toml", "**/package.json"]
+        )
         python.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
         js.find_suite.assert_called_once_with(ROOT / "stacks/apps/beholder/app")
 
@@ -105,3 +106,29 @@ class TestInventory:
             PurePosixPath("stacks/apps/beholder/app"),
             PurePosixPath("stacks/apps/warden/app"),
         ]
+
+    def test_projects_find_the_project_a_nested_marker_marks_once(
+        self, container, mock_git
+    ):
+        bash = create_autospec(Language, instance=True)
+        bash.marker = "tests/*/*.bats"
+        bash.find_suite.return_value = SuiteFactory.build(
+            kind=SuiteKind.BASH, groups=frozenset({TestGroup(Tier.UNIT, None)})
+        )
+        mock_git.locate.return_value = [
+            PurePosixPath("stacks/apps/kiwix/tests/unit/a_test.bats"),
+            PurePosixPath("stacks/apps/kiwix/tests/unit/b_test.bats"),
+            PurePosixPath("stacks/apps/kiwix/tests/helper.bats"),
+        ]
+
+        with container.override_providers(languages=providers.List(bash), git=mock_git):
+            projects = container.inventory().test_projects()
+
+        assert projects == [
+            TestProject(
+                path=PurePosixPath("stacks/apps/kiwix"),
+                suites=frozenset({bash.find_suite.return_value}),
+            )
+        ]
+        mock_git.locate.assert_called_once_with(["**/tests/*/*.bats"])
+        bash.find_suite.assert_called_once_with(ROOT / "stacks/apps/kiwix")
