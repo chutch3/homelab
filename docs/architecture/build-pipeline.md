@@ -17,7 +17,7 @@ services:
         - "stacks/apps/fiber/**"
 ```
 
-A **test project** is any directory with a `pyproject.toml`, `package.json` or `ansible.cfg` and tests. Ansible's tests are playbooks: each `tests/<tier>/test-*.yml` runs with `ansible-playbook` against that tier's inventory, `tests/<tier>/inventory/`. Its integration and e2e tiers use the local Docker daemon's Swarm, which they start themselves on a CI runner. Most sit inside an image's build context; some, such as `tools/ci`, build no image at all. Tests that span a stack's projects, such as DiskTracker's browser tests, belong to a project at the stack's root.
+A **test project** is any directory with a `pyproject.toml`, `package.json` or `ansible.cfg` and tests, or with bats files in a `tests/<tier>/` dir. Ansible's tests are playbooks: each `tests/<tier>/test-*.yml` runs with `ansible-playbook` against that tier's inventory, `tests/<tier>/inventory/`. Its integration and e2e tiers use the local Docker daemon's Swarm, which they start themselves on a CI runner. Bash has no manifest, so its bats files mark the project: `bats` runs each `tests/<tier>/` that holds `*.bats` files. Most sit inside an image's build context; some, such as `tools/ci`, build no image at all. Tests that span a stack's projects, such as DiskTracker's browser tests, belong to a project at the stack's root.
 
 ## Change Detection
 
