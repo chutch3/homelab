@@ -7,6 +7,7 @@ class SuiteKind(StrEnum):
     PYTHON = "python"
     JS = "js"
     ANSIBLE = "ansible"
+    BASH = "bash"
 
 
 class Tier(StrEnum):

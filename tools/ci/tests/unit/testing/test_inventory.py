@@ -106,3 +106,29 @@ class TestInventory:
             PurePosixPath("stacks/apps/beholder/app"),
             PurePosixPath("stacks/apps/warden/app"),
         ]
+
+    def test_projects_find_the_project_a_nested_manifest_marks_once(
+        self, container, mock_git
+    ):
+        bash = create_autospec(Language, instance=True)
+        bash.manifest = "tests/*/*.bats"
+        bash.find_suite.return_value = SuiteFactory.build(
+            kind=SuiteKind.BASH, groups=frozenset({TestGroup(Tier.UNIT, None)})
+        )
+        mock_git.locate.return_value = [
+            PurePosixPath("stacks/apps/kiwix/tests/unit/a_test.bats"),
+            PurePosixPath("stacks/apps/kiwix/tests/unit/b_test.bats"),
+            PurePosixPath("stacks/apps/kiwix/tests/helper.bats"),
+        ]
+
+        with container.override_providers(languages=providers.List(bash), git=mock_git):
+            projects = container.inventory().test_projects()
+
+        assert projects == [
+            TestProject(
+                path=PurePosixPath("stacks/apps/kiwix"),
+                suites=frozenset({bash.find_suite.return_value}),
+            )
+        ]
+        mock_git.locate.assert_called_once_with(["**/tests/*/*.bats"])
+        bash.find_suite.assert_called_once_with(ROOT / "stacks/apps/kiwix")

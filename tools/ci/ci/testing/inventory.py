@@ -23,16 +23,17 @@ class Inventory:
         )
         suites: dict[PurePosixPath, list[Suite]] = {}
         for language in self._languages:
-            for manifest in manifests:
-                if (
-                    manifest.name != language.manifest
-                    or manifest.parent == PurePosixPath(".")
-                ):
-                    continue
-                suite = language.find_suite(self._root / manifest.parent)
+            depth = len(PurePosixPath(language.manifest).parts)
+            project_dirs = {
+                manifest.parents[depth - 1]
+                for manifest in manifests
+                if manifest.match(language.manifest)
+            }
+            for project_dir in sorted(project_dirs - {PurePosixPath(".")}):
+                suite = language.find_suite(self._root / project_dir)
 
                 if suite is not None:
-                    suites.setdefault(manifest.parent, []).append(suite)
+                    suites.setdefault(project_dir, []).append(suite)
 
         return [
             TestProject(path=p, suites=frozenset(s)) for p, s in sorted(suites.items())

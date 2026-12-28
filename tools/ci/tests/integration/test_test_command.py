@@ -99,7 +99,7 @@ def test_test_runs_each_ansible_playbook_against_its_tiers_inventory(repo, tmp_p
     calls = tmp_path / "calls.log"
 
     result = run_ci(
-        repo, "test", "ansible", "--tier", "unit", env=fake_uv(tmp_path, calls)
+        repo, "test", "ansible", "--tier", "unit", env=fake_tools(tmp_path, calls, "uv")
     )
 
     assert result.returncode == 0, result.stderr
@@ -115,12 +115,67 @@ def test_test_fails_an_ansible_suite_at_its_first_failing_playbook(repo, tmp_pat
     calls = tmp_path / "calls.log"
 
     result = run_ci(
-        repo, "test", "ansible", "--tier", "unit", env=fake_uv(tmp_path, calls)
+        repo, "test", "ansible", "--tier", "unit", env=fake_tools(tmp_path, calls, "uv")
     )
 
     assert result.returncode == 1
     assert calls.read_text().splitlines() == [
         playbook_run(repo, "tests/unit/test-a.yml"),
+    ]
+
+
+def test_test_lists_a_bash_project_by_its_bats_files(repo):
+    write_file(
+        repo, "stacks/apps/tool/tests/unit/tool_test.bats", "@test x { true; }\n"
+    )
+
+    result = run_ci(repo, "test", "--list")
+
+    assert result.returncode == 0, result.stderr
+    assert projects(result) == ["stacks/apps/app/src", "stacks/apps/tool", "tools/ci"]
+
+
+def test_test_runs_a_bash_projects_tier_with_bats(repo, tmp_path):
+    write_file(
+        repo, "stacks/apps/tool/tests/unit/tool_test.bats", "@test x { true; }\n"
+    )
+    calls = tmp_path / "calls.log"
+
+    result = run_ci(
+        repo,
+        "test",
+        "stacks/apps/tool",
+        "--tier",
+        "unit",
+        env=fake_tools(tmp_path, calls, "bats"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        f"{repo}/stacks/apps/tool bats tests/unit"
+    ]
+
+
+def test_test_leaves_a_bats_only_tier_out_of_a_python_projects_run(repo, tmp_path):
+    write_file(repo, "stacks/apps/tool/pyproject.toml")
+    write_file(repo, "stacks/apps/tool/tests/e2e/test_tool.py")
+    write_file(
+        repo, "stacks/apps/tool/tests/unit/tool_test.bats", "@test x { true; }\n"
+    )
+    calls = tmp_path / "calls.log"
+
+    result = run_ci(
+        repo,
+        "test",
+        "stacks/apps/tool",
+        "--tier",
+        "unit",
+        env=fake_tools(tmp_path, calls, "uv", "bats"),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        f"{repo}/stacks/apps/tool bats tests/unit"
     ]
 
 
@@ -131,7 +186,7 @@ def projects(result: subprocess.CompletedProcess[str]) -> list[str]:
 
 def playbook_run(repo: Path, playbook: str) -> str:
     """The line the fake `uv` logs for one test playbook in the ansible/ project."""
-    return f"{repo}/ansible run ansible-playbook -i tests/unit/inventory/ {playbook}"
+    return f"{repo}/ansible uv run ansible-playbook -i tests/unit/inventory/ {playbook}"
 
 
 def write_ansible_project(repo: Path, *playbooks: str) -> None:
@@ -144,19 +199,20 @@ def write_ansible_project(repo: Path, *playbooks: str) -> None:
         write_file(repo, f"ansible/{playbook}", "- hosts: localhost\n")
 
 
-def fake_uv(tmp_path: Path, calls: Path) -> dict[str, str]:
-    """An environment whose `uv` logs its directory and arguments.
+def fake_tools(tmp_path: Path, calls: Path, *tools: str) -> dict[str, str]:
+    """An environment whose tools log their directory, name and arguments.
 
-    It fails for a playbook saying FAIL.
+    Each fails when its last argument is a file saying FAIL.
     """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    uv = bin_dir / "uv"
-    uv.write_text(
-        "#!/usr/bin/env bash\n"
-        "set -euo pipefail\n"
-        f'echo "$PWD $*" >> "{calls}"\n'
-        'if grep -q FAIL "${@: -1}"; then exit 1; fi\n'
-    )
-    uv.chmod(0o755)
+    for tool in tools:
+        fake = bin_dir / tool
+        fake.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f'echo "$PWD {tool} $*" >> "{calls}"\n'
+            'if [ -f "${@: -1}" ] && grep -q FAIL "${@: -1}"; then exit 1; fi\n'
+        )
+        fake.chmod(0o755)
     return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}

@@ -12,7 +12,12 @@ from ci.gc import RegistryGc
 from ci.git import Git
 from ci.stackcheck import load_ratchet
 from ci.testing.inventory import Inventory
-from ci.testing.language import AnsibleLanguage, JsLanguage, PythonLanguage
+from ci.testing.language import (
+    AnsibleLanguage,
+    BashLanguage,
+    JsLanguage,
+    PythonLanguage,
+)
 
 
 class Container(containers.DeclarativeContainer):
@@ -39,8 +44,11 @@ class Container(containers.DeclarativeContainer):
     python_language = providers.Factory(PythonLanguage, filesystem=filesystem)
     js_language = providers.Factory(JsLanguage, filesystem=filesystem)
     ansible_language = providers.Factory(AnsibleLanguage, filesystem=filesystem)
+    bash_language = providers.Factory(BashLanguage, filesystem=filesystem)
 
-    languages = providers.List(python_language, js_language, ansible_language)
+    languages = providers.List(
+        python_language, js_language, ansible_language, bash_language
+    )
 
     inventory = providers.Singleton(
         Inventory, git=git, languages=languages, repo_root=config.repo_root

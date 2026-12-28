@@ -19,7 +19,8 @@ class Language(ABC):
 
     Attributes:
         kind: The suite kind this language produces.
-        manifest: Filename that marks a project directory, e.g. ``pyproject.toml``.
+        manifest: Glob, relative to a project directory, of the files that mark
+            it, e.g. ``pyproject.toml``.
     """
 
     kind: ClassVar[SuiteKind]
@@ -89,21 +90,28 @@ class PythonLanguage(Language):
 
         Returns:
             The suite, recording the project's test compose when it has one, or
-            None if the project has no tests in this language.
+            None if the project has no tests in this language. A tier dir counts
+            only if it holds Python tests, since another language's suite (e.g.
+            bats) may share the project's ``tests/``.
         """
         tests_dir = project_dir / "tests"
 
         if not self._filesystem.isdir(str(tests_dir)):
             return None
 
+        tier_dirs = [
+            tier for tier in Tier if self._filesystem.isdir(str(tests_dir / tier.value))
+        ]
         groups = [
             TestGroup(tier=tier, path=PurePosixPath(f"{tests_dir.name}/{tier.value}"))
-            for tier in Tier
-            if self._filesystem.isdir(str(tests_dir / tier.value))
+            for tier in tier_dirs
+            if self._holds_python_tests(tests_dir / tier.value)
         ]
 
-        if len(groups) == 0:
+        if not tier_dirs:
             groups.append(TestGroup(None, path=None))
+        elif not groups:
+            return None
 
         compose = (
             PurePosixPath(self.test_compose)
@@ -111,6 +119,20 @@ class PythonLanguage(Language):
             else None
         )
         return Suite(kind=self.kind, groups=frozenset(groups), compose=compose)
+
+    def _holds_python_tests(self, tier_dir: Path) -> bool:
+        """Whether pytest would collect anything under a tier dir.
+
+        Args:
+            tier_dir: Absolute path to one ``tests/<tier>`` dir.
+
+        Returns:
+            True if it holds a ``test_*.py`` or ``*_test.py`` at any depth.
+        """
+        return any(
+            self._filesystem.glob(str(tier_dir / "**" / pattern))
+            for pattern in ("test_*.py", "*_test.py")
+        )
 
     def build_test_commands(
         self, suite: Suite, opts: str, tier: Tier | None
@@ -328,6 +350,69 @@ class AnsibleLanguage(Language):
 
         Returns:
             The tiers joined by spaces, e.g. ``unit e2e``.
+        """
+        tiers = {group.tier for group in suite.groups}
+        return " ".join(tier.value for tier in Tier if tier in tiers)
+
+
+class BashLanguage(Language):
+    """Bash projects, tested by bats files in each tier dir.
+
+    Bash has no manifest, so the bats files mark the project: any dir whose
+    ``tests/<tier>/`` holds a ``*.bats`` file.
+
+    Attributes:
+        kind: Always ``SuiteKind.BASH``.
+        manifest: ``tests/*/*.bats``, the bats files in a tier dir.
+    """
+
+    kind: ClassVar[SuiteKind] = SuiteKind.BASH
+    manifest: ClassVar[str] = "tests/*/*.bats"
+
+    def __init__(self, filesystem: AbstractFileSystem):
+        self._filesystem = filesystem
+
+    def find_suite(self, project_dir: Path) -> Suite | None:
+        """Describe the tier dirs that hold bats files.
+
+        Args:
+            project_dir: Absolute path to the project directory.
+
+        Returns:
+            A suite with a group for each ``tests/<tier>/`` holding a
+            ``*.bats`` file, or None if there are none.
+        """
+        groups = [
+            TestGroup(tier, PurePosixPath(f"tests/{tier.value}"))
+            for tier in Tier
+            if self._filesystem.glob(str(project_dir / "tests" / tier.value / "*.bats"))
+        ]
+        return Suite(kind=self.kind, groups=frozenset(groups)) if groups else None
+
+    def build_test_commands(
+        self, suite: Suite, opts: str, tier: Tier | None
+    ) -> list[list[str]]:
+        """Run bats once over every tier dir in the suite.
+
+        Args:
+            suite: The bash suite to run.
+            opts: Extra ``bats`` arguments, as one shell-style string.
+            tier: Unused; the suite is already narrowed to the tiers to run.
+
+        Returns:
+            A single ``bats`` command over the tier dirs, sorted by path.
+        """
+        paths = sorted(str(group.path) for group in suite.groups if group.path)
+        return [["bats", *paths, *shlex.split(opts)]]
+
+    def describe(self, suite: Suite) -> str:
+        """Name the suite's tiers, in the order they run.
+
+        Args:
+            suite: The bash suite about to run.
+
+        Returns:
+            The tiers joined by spaces, e.g. ``unit integration``.
         """
         tiers = {group.tier for group in suite.groups}
         return " ".join(tier.value for tier in Tier if tier in tiers)
