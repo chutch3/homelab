@@ -79,6 +79,9 @@ jobs:
               with:
                   node-version: "22"
 
+            - name: Install bats
+              run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bats
+
             - name: Test ${{ matrix.project }}
               run: uv run ci test "${{ matrix.project }}"
 
