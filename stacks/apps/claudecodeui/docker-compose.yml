@@ -28,8 +28,10 @@ services:
       - workspace:/home/coder/workspace
       - claude_config:/home/coder/.claude
       - codex_config:/home/coder/.codex
-      - gemini_config:/home/coder/.config/gemini
+      - gemini_config:/home/coder/.gemini
       - cloudcli_config:/home/coder/.cloudcli
+      - gh_config:/home/coder/.config/gh
+      - cursor_config:/home/coder/.cursor
       - shared_ssh:/home/coder/.ssh
     networks:
       - traefik-public
@@ -96,3 +98,15 @@ volumes:
       type: "none"
       o: "bind"
       device: "/mnt/iscsi/app-data/dev-env/shared-ssh"
+  gh_config:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "/mnt/iscsi/app-data/dev-env/ai-configs/gh"
+  cursor_config:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "/mnt/iscsi/app-data/dev-env/ai-configs/cursor"
