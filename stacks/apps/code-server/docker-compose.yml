@@ -29,6 +29,8 @@ services:
         mode: ingress
     volumes:
       - code_server_config:/home/coder/.config/code-server
+      - code_server_data:/home/coder/.local/share/code-server
+      - gh_config:/home/coder/.config/gh
       - workspace:/home/coder/workspace
       - shared_ssh:/home/coder/.ssh
       - claude_config:/home/coder/.claude
@@ -85,3 +87,15 @@ volumes:
       type: "none"
       o: "bind"
       device: "/mnt/iscsi/app-data/dev-env/ai-configs/claude"
+  code_server_data:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "/mnt/iscsi/app-data/dev-env/code-server/data"
+  gh_config:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "/mnt/iscsi/app-data/dev-env/ai-configs/gh"
