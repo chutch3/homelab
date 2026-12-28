@@ -2,6 +2,61 @@
 
 <!-- version list -->
 
+## v3.39.0 (2026-12-28)
+
+### Bug Fixes
+
+- Generate the service docs from a template kept in the repo
+  ([`c0726a9`](https://github.com/chutch3/homelab/commit/c0726a9261ae4e1a766433fbb2ab8e47f001c4f8))
+
+- Lint and type-check the stack doc renderer
+  ([`7a7b134`](https://github.com/chutch3/homelab/commit/7a7b134c64b0705ea3f257db5eb1509977031af9))
+
+### Build System
+
+- Bump cloudcli to 1.37.15
+  ([`a5788d8`](https://github.com/chutch3/homelab/commit/a5788d8200c67c35741bbc42a4941f7b5fe9b33c))
+
+### Chores
+
+- Adopt the agent-hooks checks for changed files
+  ([`0d6a9ce`](https://github.com/chutch3/homelab/commit/0d6a9cee0991562ccfed190ae437422568571e6b))
+
+- Move the root project and ci tool to python 3.14
+  ([`e415911`](https://github.com/chutch3/homelab/commit/e41591184845dbde344291e7a0dba2f7c2b774ee))
+
+- **devbox**: Bump cloudcli to 1.37.14 ([#170](https://github.com/chutch3/homelab/pull/170),
+  [`46d2756`](https://github.com/chutch3/homelab/commit/46d27568e73d93fd645700e81b5660b288396e23))
+
+### Continuous Integration
+
+- Replace the hardcoded tooling globs with an --all-if-changed flag
+  ([`4b619b3`](https://github.com/chutch3/homelab/commit/4b619b35ee7a186a6d56464a5f7139af5d9c7871))
+
+### Features
+
+- Run the ansible tests through ci test
+  ([`4d09313`](https://github.com/chutch3/homelab/commit/4d093136216b05bf6a55b921be8f6f069da58a7b))
+
+### Refactoring
+
+- Rebuild the convergence check test-first and drop its duplication
+  ([`6a4d7d1`](https://github.com/chutch3/homelab/commit/6a4d7d1d96d34d8e1bd54cd122db1e9259f1d707))
+
+- Replace the dependency graph class with functions
+  ([`d8060ab`](https://github.com/chutch3/homelab/commit/d8060ab79b44a89498fd8de6a332949550a63f2f))
+
+- Unify stack and test discovery in the ci tool
+  ([#167](https://github.com/chutch3/homelab/pull/167),
+  [`0485aa9`](https://github.com/chutch3/homelab/commit/0485aa9d669e6674b436b74a4e91c7fc3eb8bd46))
+
+### Testing
+
+- Stub only the VERSION file in the projectmonitor versions spec
+  ([#168](https://github.com/chutch3/homelab/pull/168),
+  [`6e46b39`](https://github.com/chutch3/homelab/commit/6e46b3951502335fc5378bb9d9ea2be144014d9f))
+
+
 ## v3.38.0 (2026-12-15)
 
 ### Bug Fixes
