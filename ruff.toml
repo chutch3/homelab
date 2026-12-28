@@ -28,3 +28,5 @@ ignore = [
 [lint.per-file-ignores]
 # Every project keeps its tests in its own tests/ folder.
 "**/tests/**" = ["S", "T20"]
+# A command line's output is what it prints.
+"tools/ci/ci/cli.py" = ["T20"]

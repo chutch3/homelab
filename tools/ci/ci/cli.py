@@ -11,13 +11,13 @@ from pathlib import PurePosixPath
 from dependency_injector.wiring import Provide, inject
 
 from ci.apptests import SuiteRunner
+from ci.catalog import Build, Service, StackCatalog, UnresolvedGraph, buildable
 from ci.containers import Container
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
 from ci.git import Git, GitError
 from ci.models import Tier
 from ci.stackcheck import check_stacks
-from ci.catalog import Build, Service, StackCatalog, UnresolvedGraph, buildable
 from ci.testing.filters import SelectionError
 
 log = logging.getLogger(__name__)
@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ci")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    # Made absolute here: fsspec returns absolute paths, which `relative_to` can't
+    # note: made absolute here: fsspec returns absolute paths, which `relative_to` can't
     # compare against a relative root.
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo-root", default=".", type=os.path.abspath)
@@ -122,8 +122,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--since",
         default=None,
         metavar="REF",
-        help="only what changed since this git ref (committed since its merge-base with HEAD, "
-        "plus uncommitted and untracked files); omit for everything",
+        help="only what changed since this git ref (committed since its merge-base "
+        "with HEAD, plus uncommitted and untracked files); omit for everything",
     )
     changes.add_argument(
         "--all-if-changed",
@@ -134,7 +134,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     aff = sub.add_parser(
-        "affected", parents=[common, changes], help="print the affected build matrix as JSON"
+        "affected",
+        parents=[common, changes],
+        help="print the affected build matrix as JSON",
     )
     aff.set_defaults(func=_cmd_affected)
 
@@ -158,13 +160,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--python-opts",
         default="",
         metavar='"OPTS"',
-        help='extra arguments passed to pytest, e.g. --python-opts="-x -k quota" (use the = form)',
+        help="extra arguments passed to pytest, "
+        'e.g. --python-opts="-x -k quota" (use the = form)',
     )
     test.add_argument(
         "--js-opts",
         default="",
         metavar='"OPTS"',
-        help='extra arguments passed to the npm test script, e.g. --js-opts="--bail" (use the = form)',
+        help="extra arguments passed to the npm test script, "
+        'e.g. --js-opts="--bail" (use the = form)',
     )
     test.add_argument(
         "--list",
@@ -191,7 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     gc_p.set_defaults(func=_cmd_gc)
 
-    # `ci` plans; ansible/playbooks/deploy/stacks.yml executes.
+    # note: `ci` plans; ansible/playbooks/deploy/stacks.yml executes.
     plan = sub.add_parser(
         "plan",
         parents=[common],
@@ -208,7 +212,8 @@ def build_parser() -> argparse.ArgumentParser:
     checks = sub.add_parser(
         "check-stacks",
         parents=[common],
-        help="the tree's invariants: declarations, healthchecks and Dockerfiles in the commit",
+        help="the tree's invariants: declarations, healthchecks and Dockerfiles "
+        "in the commit",
     )
     checks.set_defaults(func=_cmd_check_stacks)
     return parser
