@@ -359,3 +359,99 @@ class TestJsLanguage:
         suite = Suite(kind=SuiteKind.JS, groups=frozenset({group}))
 
         assert subject.describe(suite) == label
+
+
+class TestAnsibleLanguage:
+    @pytest.fixture
+    def subject(self, container, filesystem):
+        with container.override_providers(filesystem=filesystem):
+            yield container.ansible_language()
+
+    def test_ansible_projects_are_marked_by_ansible_cfg(self, subject):
+        assert subject.manifest == "ansible.cfg"
+
+    def test_find_suite_returns_a_group_for_each_test_playbook_in_a_tier_dir(
+        self, subject, filesystem
+    ):
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/test-dns.yml")
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/test-preflight.yml")
+        filesystem.touch(f"{ROOT}/ansible/tests/e2e/test-deploy.yml")
+
+        suite = subject.find_suite(ROOT / "ansible")
+
+        assert suite == Suite(
+            kind=SuiteKind.ANSIBLE,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml")),
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")),
+                    TestGroup(Tier.E2E, PurePosixPath("tests/e2e/test-deploy.yml")),
+                }
+            ),
+        )
+
+    def test_find_suite_ignores_files_that_are_not_test_playbooks(self, subject, filesystem):
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/test-dns.yml")
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/inventory/hosts.yml")
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/fixtures/test-stub.yml")
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/dns/test-nested.yml")
+        filesystem.touch(f"{ROOT}/ansible/tests/unit/helpers.yml")
+
+        suite = subject.find_suite(ROOT / "ansible")
+
+        assert suite == Suite(
+            kind=SuiteKind.ANSIBLE,
+            groups=frozenset({TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml"))}),
+        )
+
+    def test_find_suite_returns_none_without_test_playbooks(self, subject, filesystem):
+        filesystem.touch(f"{ROOT}/ansible/ansible.cfg")
+        filesystem.touch(f"{ROOT}/ansible/playbooks/site.yml")
+
+        assert subject.find_suite(ROOT / "ansible") is None
+
+    @pytest.mark.parametrize(
+        "opts,args",
+        [
+            pytest.param("", [], id="no-opts"),
+            pytest.param("-v --diff", ["-v", "--diff"], id="opts"),
+        ],
+    )
+    def test_build_test_commands_runs_each_playbook_against_its_tiers_inventory_with_opts(
+        self, subject, opts, args
+    ):
+        suite = Suite(
+            kind=SuiteKind.ANSIBLE,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-preflight.yml")),
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-dns.yml")),
+                }
+            ),
+        )
+
+        commands = subject.build_test_commands(suite, opts, Tier.UNIT)
+
+        assert commands == [
+            playbook("tests/unit/inventory/", "tests/unit/test-dns.yml", *args),
+            playbook("tests/unit/inventory/", "tests/unit/test-preflight.yml", *args),
+        ]
+
+    def test_describe_names_the_suites_tiers_in_run_order(self, subject):
+        suite = Suite(
+            kind=SuiteKind.ANSIBLE,
+            groups=frozenset(
+                {
+                    TestGroup(Tier.INTEGRATION, PurePosixPath("tests/integration/test-a.yml")),
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-b.yml")),
+                    TestGroup(Tier.UNIT, PurePosixPath("tests/unit/test-c.yml")),
+                }
+            ),
+        )
+
+        assert subject.describe(suite) == "unit integration"
+
+
+def playbook(inventory: str, path: str, *opts: str) -> list[str]:
+    """The command that runs one test playbook."""
+    return ["uv", "run", "ansible-playbook", "-i", inventory, path, *opts]

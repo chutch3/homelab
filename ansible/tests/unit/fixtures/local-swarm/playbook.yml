@@ -1,0 +1,7 @@
+---
+- name: Use a local Swarm, as the integration and e2e tests do
+  hosts: managers
+  gather_facts: false
+  tasks:
+    - name: Use a local Swarm
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../../support/local-swarm.yml"

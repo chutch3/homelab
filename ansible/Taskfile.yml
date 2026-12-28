@@ -550,46 +550,23 @@ tasks:
                 if [ -z "$BW_SESSION" ] && [ -f "$HOME/.bw_session" ]; then set -a; source "$HOME/.bw_session"; set +a; fi
                 {{.VENV_ANSIBLE_PLAYBOOK}} -i ansible/inventory/ ansible/playbooks/secrets.yml -e secret_op=push {{.CLI_ARGS}}
 
-    test:preflight:unit:
-        desc: "Unit tests for preflight role — no cluster required (template/logic in --check mode, hook execution with -K for become)"
+    test:unit:
+        desc: "Unit tests for the Ansible roles — no cluster required"
         dir: "{{.ROOT_DIR}}"
         cmds:
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} --check -i ansible/tests/unit/inventory/ ansible/tests/unit/test-preflight.yml {{.CLI_ARGS}}"
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} -K -i ansible/tests/unit/hooks-inventory/ ansible/tests/unit/test-preflight-hooks.yml {{.CLI_ARGS}}"
+            - uv run ci test ansible --tier unit {{.CLI_ARGS}}
 
-    test:dns:unit:
-        desc: "Unit tests for the dns role — no cluster, no Technitium (uses a stub API server)"
+    test:integration:
+        desc: "Integration tests for the Ansible roles — needs the local Docker daemon to be a Swarm manager"
         dir: "{{.ROOT_DIR}}"
         cmds:
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} -i ansible/tests/unit/dns-inventory/ ansible/tests/unit/test-dns.yml {{.CLI_ARGS}}"
+            - uv run ci test ansible --tier integration {{.CLI_ARGS}}
 
-    test:preflight:integration:
-        desc: "Integration tests for preflight role — requires running Swarm (creates and cleans up isolated test secrets)"
+    test:e2e:
+        desc: "E2E tests for the Ansible playbooks — deploys fixture stacks to the local Swarm; idempotence runs on CI only"
         dir: "{{.ROOT_DIR}}"
         cmds:
-            - "{{.VENV_ANSIBLE_PLAYBOOK}} -i ansible/inventory/ ansible/tests/integration/test-preflight.yml -K {{.CLI_ARGS}}"
-
-    test:deploy:e2e:
-        desc: "E2E for the deploy path — needs a running Swarm; deploys fixture stacks under ansible/tests/e2e and removes them"
-        dir: "{{.ROOT_DIR}}"
-        cmds:
-            - HOMELAB_ANSIBLE_E2E=1 bats ansible/tests/e2e/deploy.bats
-
-    test:idempotence:
-        desc: "DESTRUCTIVE to the target: run each enrolled playbook twice on THIS machine, requiring changed=0 on the second"
-        dir: "{{.ROOT_DIR}}"
-        prompt: "This converges the local machine (installs packages, Docker). Only run it on a disposable node."
-        vars:
-            # Enrolled playbooks. Grows as targets CI can converge become available;
-            # anything needing a real cluster is run by hand against one.
-            PLAYBOOKS: ansible/playbooks/bootstrap.yml
-        # ssh and snmp read group_vars that are gitignored, so they are absent in CI.
-        cmds:
-            - for: {var: PLAYBOOKS}
-              cmd: >-
-                  uv run ci idempotence {{.ITEM}}
-                  --become -i ansible/inventory/ -i ansible/tests/idempotence/hosts.yml
-                  --limit ci-node --skip-tags ssh,snmp {{.CLI_ARGS}}
+            - uv run ci test ansible --tier e2e {{.CLI_ARGS}}
 
     secrets:wipe:
         desc: "DESTRUCTIVE: Securely remove local secret files (.env, ansible hosts, ssh config)"

@@ -22,13 +22,46 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
-    e2e:
-        name: E2E suites
+    detect:
+        name: Detect affected
         runs-on: ubuntu-latest
+        outputs:
+            projects: ${{ steps.affected.outputs.projects }}
         steps:
             - uses: actions/checkout@v4
               with:
                   fetch-depth: 0
+
+            - name: Set up uv
+              uses: astral-sh/setup-uv@v5
+              with:
+                  enable-cache: true
+
+            - name: List affected E2E suites
+              id: affected
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+              run: |
+                  set -euo pipefail
+                  since=(--all-if-changed .github/workflows/e2e.yml)
+                  if [ -n "$BASE" ]; then since+=(--since "$BASE"); fi
+                  projects="$(uv run ci test --tier e2e "${since[@]}" --list)"
+                  echo "projects=$projects" >> "$GITHUB_OUTPUT"
+                  echo "Affected E2E suites: $projects"
+
+    # One runner per project: some suites change the machine they run on (ansible's idempotence
+    # converges it), so no suite runs after another on the same runner.
+    e2e:
+        name: E2E ${{ matrix.project }}
+        needs: detect
+        if: needs.detect.outputs.projects != '[]'
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                include: ${{ fromJSON(needs.detect.outputs.projects) }}
+        steps:
+            - uses: actions/checkout@v4
 
             - name: Set up uv
               uses: astral-sh/setup-uv@v5
@@ -40,33 +73,21 @@ jobs:
               with:
                   node-version: "22"
 
-            - name: Run affected E2E suites
-              env:
-                  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-              run: |
-                  since=(--all-if-changed .github/workflows/e2e.yml)
-                  if [ -n "$BASE" ]; then since+=(--since "$BASE"); fi
-                  uv run ci test --tier e2e "${since[@]}"
+            - name: E2E ${{ matrix.project }}
+              run: uv run ci test "${{ matrix.project }}" --tier e2e
 
-    idempotence:
-        name: Ansible idempotence
-        runs-on: ubuntu-24.04
+    e2e-gate:
+        name: E2E gate
+        needs: [detect, e2e]
+        if: always()
+        runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
-
-            - name: Set up uv
-              uses: astral-sh/setup-uv@v5
-              with:
-                  enable-cache: true
-
-            - name: Install Task
-              uses: arduino/setup-task@v1
-              with:
-                  version: 3.x
-                  repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-            - name: Install dependencies
-              run: task install
-
-            - name: Run each enrolled playbook twice
-              run: task ansible:test:idempotence --yes
+            - name: Verify E2E suites
+              run: |
+                  if [ "${{ needs.detect.result }}" != "success" ]; then
+                      echo "Detecting the affected suites failed."; exit 1
+                  fi
+                  if [ "${{ needs.e2e.result }}" = "failure" ] || [ "${{ needs.e2e.result }}" = "cancelled" ]; then
+                      echo "An E2E suite failed."; exit 1
+                  fi
+                  echo "All affected E2E suites passed (or nothing to run)."

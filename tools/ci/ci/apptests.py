@@ -78,7 +78,7 @@ class SuiteRunner:
                     if language.kind == suite.kind
                 )
                 log.info("==> %s : %s", project.path, language.describe(suite))
-                for argv in language.build_test_commands(suite, opts[suite.kind], tier):
+                for argv in language.build_test_commands(suite, opts.get(suite.kind, ""), tier):
                     if subprocess.run(argv, cwd=project_dir, check=False).returncode:
                         failed = True
                         break

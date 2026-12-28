@@ -8,6 +8,7 @@ preflight_provision_become: false
 # Stage module temp files under /tmp so the template task doesn't depend on a
 # writable HOME (CI/devbox shells can run as root with no /root/.ansible/tmp).
 ansible_remote_tmp: /tmp/.ansible-preflight-test-tmp
+preflight_cluster_checks: false
 
 # These allow --check dry-runs to render all templates without a real cluster.
 
@@ -73,3 +74,10 @@ swarm_env_vars:
   NEXTCLOUD_DB_PASSWORD: "test-password"
   NEXTCLOUD_ADMIN_USERNAME: "admin"
   NEXTCLOUD_ADMIN_PASSWORD: "test-password"
+
+# The dns role's API tasks (test-dns.yml); dns_primary_api_url is set per play, at the stub it starts.
+base_domain: "test.example.com"
+primary_dns_type: "technitium"
+primary_dns_host: "127.0.0.1"
+primary_dns_api_key: "test-key"
+secondary_dns_enabled: false

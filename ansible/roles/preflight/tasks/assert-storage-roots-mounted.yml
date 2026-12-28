@@ -21,7 +21,7 @@
   # Read-only check (stat-based) — runs as the deploy user, no privilege needed.
   # Keeping become off means the guard never forces a sudo password (-K).
   become: false
-  when: not ansible_check_mode
+  when: preflight_cluster_checks and not ansible_check_mode
 
 - name: Fail clearly if any storage root is not mounted
   ansible.builtin.assert:
@@ -36,4 +36,4 @@
   loop_control:
     loop_var: preflight_root_check
     label: "{{ preflight_root_check.preflight_root | default('?') }}"
-  when: not ansible_check_mode
+  when: preflight_cluster_checks and not ansible_check_mode

@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 class SuiteKind(str, Enum):
     PYTHON = "python"
     JS = "js"
+    ANSIBLE = "ansible"
 
 
 class Tier(str, Enum):

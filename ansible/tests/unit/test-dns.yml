@@ -1,6 +1,5 @@
 # ansible/tests/unit/test-dns.yml
 # Unit tests for the dns role's API tasks, against fixtures/technitium-stub.py.
-# Run with: task ansible:test:dns:unit
 ---
 
 - name: "TEST 1: A rejected password fails without retrying"
@@ -34,11 +33,13 @@
 
         - name: Get a token, expecting failure
           block:
-            - ansible.builtin.include_role:
+            - name: Get a token from the stub
+              ansible.builtin.include_role:
                 name: dns
                 tasks_from: get-token
           rescue:
-            - ansible.builtin.set_fact:
+            - name: Record that getting a token failed
+              ansible.builtin.set_fact:
                 token_failed: true
 
         - name: Read how many times login was called

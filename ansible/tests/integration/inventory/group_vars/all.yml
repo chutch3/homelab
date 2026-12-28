@@ -1,0 +1,13 @@
+---
+ansible_become: false
+preflight_provision_become: false
+ansible_remote_tmp: /tmp/.ansible-preflight-test-tmp
+
+# The local daemon by name, never the active context, so a test can't reach a real cluster.
+swarm_docker_context: "default"
+swarm_docker_host: "unix:///var/run/docker.sock"
+swarm_use_ssh_client: false
+
+swarm_env_vars:
+  PREFLIGHT_TEST_SECRET_VALUE: "preflight-integration-test-value"
+  PREFLIGHT_TEST_KEY_FILE: "/tmp/preflight-integration-test-key.txt"

@@ -1,0 +1,8 @@
+---
+# Judge one ansible-playbook run (no_change_run, a registered command result): its recap must
+# show this host with nothing changed, unreachable or failed.
+- name: Assert this run changed nothing — {{ no_change_run.cmd | join(' ') }}
+  ansible.builtin.assert:
+    that:
+      - no_change_run.stdout is search('^' ~ (inventory_hostname | regex_escape) ~ '\s*:.*?changed=0\s+unreachable=0\s+failed=0\s', multiline=True)
+    fail_msg: "{{ no_change_run.cmd | join(' ') }} was not a no-op: {{ no_change_run.stdout_lines[-30:] }}"

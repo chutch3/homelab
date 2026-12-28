@@ -4,6 +4,8 @@
   register: docker_version_check
   failed_when: false
   changed_when: false
+  # Read-only, so it runs in check mode too; later tasks read its output.
+  check_mode: false
 
 - name: Parse Docker version
   when: docker_version_check.rc == 0
@@ -59,6 +61,8 @@
       command: apt-cache madison docker-ce
       register: docker_madison
       changed_when: false
+      # Read-only, so it runs in check mode too; later tasks read its output.
+      check_mode: false
 
     - name: Verify the pinned Docker version is available
       ansible.builtin.assert:
@@ -140,6 +144,8 @@
   command: docker compose version
   register: docker_compose_version_check
   changed_when: false
+  # Read-only, so it runs in check mode too; later tasks read its output.
+  check_mode: false
 
 - name: Parse Docker Compose version
   set_fact:

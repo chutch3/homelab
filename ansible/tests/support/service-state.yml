@@ -1,0 +1,48 @@
+---
+# Record one Swarm service's state in service_states[state_service]: its spec version, when it
+# was created, when its running task last changed status (ns since the epoch; for a service
+# with a healthcheck, that is when it became healthy), and that task's container health
+# ('none' without a healthcheck).
+- name: Inspect {{ state_service }}
+  ansible.builtin.command:
+    argv: [docker, service, inspect, "{{ state_service }}", --format, "{% raw %}{{.Version.Index}} {{.CreatedAt.UnixNano}}{% endraw %}"]
+  environment:
+    DOCKER_CONTEXT: default
+  register: state_spec
+  changed_when: false
+
+- name: Find the running task of {{ state_service }}
+  ansible.builtin.command:
+    argv: [docker, service, ps, "{{ state_service }}", --filter, desired-state=running, --no-trunc, --format, "{% raw %}{{.ID}}{% endraw %}"]
+  environment:
+    DOCKER_CONTEXT: default
+  register: state_tasks
+  changed_when: false
+
+- name: Inspect the running task of {{ state_service }}
+  ansible.builtin.command:
+    argv: [docker, inspect, --type, task, "{{ state_tasks.stdout_lines | first }}", --format, "{% raw %}{{.Status.Timestamp.UnixNano}} {{.Status.ContainerStatus.ContainerID}}{% endraw %}"]
+  environment:
+    DOCKER_CONTEXT: default
+  register: state_task
+  changed_when: false
+  when: state_tasks.stdout_lines | length > 0
+
+- name: Read the health of the running task's container — {{ state_service }}
+  ansible.builtin.command:
+    argv: [docker, inspect, --type, container, "{{ state_task.stdout.split() | last }}", --format, "{% raw %}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{% endraw %}"]
+  environment:
+    DOCKER_CONTEXT: default
+  register: state_health
+  changed_when: false
+  when: state_task is not skipped and state_task.stdout.split() | length == 2
+
+- name: Record the state of {{ state_service }}
+  ansible.builtin.set_fact:
+    service_states: >-
+      {{ service_states | default({}) | combine({state_service: {
+           'version': state_spec.stdout.split()[0] | int,
+           'created_ns': state_spec.stdout.split()[1] | int,
+           'status_since_ns': (state_task.stdout.split()[0] | int) if state_task is not skipped else none,
+           'health': state_health.stdout if state_health is not skipped else none,
+         }}) }}

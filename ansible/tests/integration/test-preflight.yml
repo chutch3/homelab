@@ -2,7 +2,6 @@
 # Integration tests for the preflight role — requires a running Docker Swarm.
 # Creates and cleans up isolated test resources. Cleanup runs even on failure
 # via a block/rescue/always pattern (play-level always: is not valid Ansible).
-# Run with: task ansible:test:preflight:integration
 ---
 - name: "INTEGRATION: preflight secret creation and idempotency"
   hosts: managers
@@ -14,24 +13,8 @@
     test_key_file: "/tmp/preflight-integration-test-key.txt"
 
   tasks:
-    # ── Load swarm context ──────────────────────────────────────────────────
-    - name: Load .env file
-      ansible.builtin.include_role:
-        name: swarm
-        tasks_from: load-env
-
-    - name: Detect Docker context
-      ansible.builtin.include_role:
-        name: swarm
-        tasks_from: get-docker-host
-
-    - name: Inject test vars into swarm_env_vars
-      ansible.builtin.set_fact:
-        swarm_env_vars: >-
-          {{ swarm_env_vars | combine({
-            'PREFLIGHT_TEST_SECRET_VALUE': 'preflight-integration-test-value',
-            'PREFLIGHT_TEST_KEY_FILE': test_key_file
-          }) }}
+    - name: Use a local Swarm
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../support/local-swarm.yml"
 
     - name: Run tests with guaranteed teardown
       block:
@@ -88,7 +71,8 @@
           changed_when: false
           register: idempotent_check
 
-        - ansible.builtin.assert:
+        - name: Assert the second run left the env secret in place
+          ansible.builtin.assert:
             that: idempotent_check.rc == 0
             success_msg: "✓ Second run is idempotent — secret unchanged"
 
@@ -107,7 +91,8 @@
           changed_when: false
           register: file_secret_check
 
-        - ansible.builtin.assert:
+        - name: Assert the file secret was created
+          ansible.builtin.assert:
             that: file_secret_check.rc == 0
             success_msg: "✓ Secret {{ test_secret_file }} created from file"
 
@@ -126,14 +111,16 @@
           changed_when: false
           register: file_idempotent_check
 
-        - ansible.builtin.assert:
+        - name: Assert the second run left the file secret in place
+          ansible.builtin.assert:
             that: file_idempotent_check.rc == 0
             success_msg: "✓ from_file idempotent — secret unchanged on second run"
 
         # ── TEST 5: Missing label causes a clear failure ──────────────────
         - name: "TEST 5: Missing label causes a clear failure"
           block:
-            - ansible.builtin.include_role:
+            - name: Run preflight for a stack needing a label no node has
+              ansible.builtin.include_role:
                 name: preflight
               vars:
                 preflight_stack_path: "{{ playbook_dir }}/fixtures/missing-label"
@@ -143,7 +130,8 @@
               ansible.builtin.set_fact:
                 missing_label_test_rescued: true
           always:
-            - ansible.builtin.assert:
+            - name: Assert preflight failed for the missing label
+              ansible.builtin.assert:
                 that: missing_label_test_rescued | default(false)
                 fail_msg: "Expected preflight to fail for missing label but it did not"
                 success_msg: "✓ Missing label correctly causes preflight failure"
@@ -166,5 +154,6 @@
             state: absent
           delegate_to: localhost
 
-        - ansible.builtin.debug:
+        - name: Report the cleanup
+          ansible.builtin.debug:
             msg: "✓ Integration test resources cleaned up"

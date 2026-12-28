@@ -19,7 +19,6 @@ from ci.cli import (
 )
 from ci.deploy import DeployPlanner
 from ci.gc import RegistryGc
-from ci.idempotence import IdempotenceCheck
 from ci.models import SuiteKind, TestGroup, TestProject, Tier
 from ci.git import Git, GitError
 from ci.catalog import Built, Stack, StackCatalog, UnresolvedGraph, buildable
@@ -59,12 +58,6 @@ def mock_registry_gc() -> Mock:
 
 
 @pytest.fixture
-def mock_idepotence_check() -> Mock:
-    mock = Mock(spec=IdempotenceCheck)
-    return mock
-
-
-@pytest.fixture
 def mock_deploy_planner() -> Mock:
     mock = Mock(spec=DeployPlanner)
     return mock
@@ -91,7 +84,6 @@ def subject_with_args(
     container,
     mock_suite_runner,
     mock_registry_gc,
-    mock_idepotence_check,
     mock_deploy_planner,
     mock_stack_catalog,
     mock_git,
@@ -102,7 +94,6 @@ def subject_with_args(
     with container.override_providers(
         suite_runner=mock_suite_runner,
         registry_gc=mock_registry_gc,
-        idempotence=mock_idepotence_check,
         planner=mock_deploy_planner,
         stack_catalog=mock_stack_catalog,
         git=mock_git,
@@ -274,30 +265,6 @@ def test_gc_command_propagates_the_error(subject_with_args, mock_registry_gc):
     with pytest.raises(RuntimeError, match="Test error"):
         subject_with_args(["ci", "gc", "--cutoff-days", "30", "--apply"])
     mock_registry_gc.prune.assert_called_once_with(cutoff_days=30, apply=True)
-
-
-def test_idempotence_command_invokes_idempotence_check(
-    subject_with_args, container, mock_idepotence_check
-):
-    mock_idepotence_check.verify.return_value = 0
-    result = subject_with_args(
-        ["ci", "idempotence", "playbook.yml", "--", "--extra-arg"]
-    )
-    assert result == 0
-    assert is_container_setup(container, os.path.abspath("."))
-
-    mock_idepotence_check.verify.assert_called_once_with(
-        "playbook.yml", ["--extra-arg"]
-    )
-
-
-def test_idempotence_command_propagates_the_error(
-    subject_with_args, mock_idepotence_check
-):
-    mock_idepotence_check.verify.side_effect = RuntimeError("Test error")
-    with pytest.raises(RuntimeError, match="Test error"):
-        subject_with_args(["ci", "idempotence", "playbook.yml"])
-    mock_idepotence_check.verify.assert_called_once_with("playbook.yml", [])
 
 
 def test_plan_command_invokes_deploy_planner(
