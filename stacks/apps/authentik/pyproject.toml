@@ -2,7 +2,7 @@
 name = "homelab-authentik-checks"
 version = "0.1.0"
 description = "Offline and isolated-container validation of homelab Authentik blueprints"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = []
 
 [dependency-groups]
@@ -13,6 +13,16 @@ dev = [
     "PyYAML>=6.0,<7",
     "testcontainers>=4.13,<5",
 ]
+
+[tool.ruff]
+extend = "../../../ruff.toml"
+target-version = "py312"
+line-length = 100
+
+[tool.ty.analysis]
+# note: authentik_setup.py runs inside Authentik's server image and client.py inside the
+# Playwright browser image, so these modules are never installed in the project environment.
+allowed-unresolved-imports = ["authentik.**", "django.**", "playwright.**"]
 
 [tool.uv]
 exclude-newer = "7 days"

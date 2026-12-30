@@ -22,7 +22,7 @@ def test_domain_cookie_before_migration(baseline):
 
 def test_callback_routes_survive_migration(baseline, client, callback_hosts):
     before = baseline["routes"]
-    assert before["hosts"] == dict.fromkeys(callback_hosts, {"status": 204, "redirect": False})
+    assert before["hosts"] == {host: {"status": 204, "redirect": False} for host in callback_hosts}
     assert before["unregistered"] == 204
     assert set(before["outside"].values()) == {404}
     assert before["sibling"] == 302
@@ -39,10 +39,18 @@ def test_import_and_reapplication_preserve_existing_configuration(migration):
 def test_existing_apps_exclude_dashboard_clients_and_agents(migration):
     apps = migration["existing"]
     assert migration["groups_empty"]
-    unenrolled = ["agent", "agent-human", "agent-tv", "display", "human", "human-tv", "outsider"]
-    assert migration["initial_access"] == dict.fromkeys(apps, unenrolled)
+    unenrolled = [
+        "agent",
+        "agent-human",
+        "agent-tv",
+        "display",
+        "human",
+        "human-tv",
+        "outsider",
+    ]
+    assert migration["initial_access"] == {app: list(unenrolled) for app in apps}
     assert migration["existing_modes"] == dict.fromkeys(apps, "all")
-    assert migration["existing_access"] == dict.fromkeys(apps, ["human", "outsider"])
+    assert migration["existing_access"] == {app: ["human", "outsider"] for app in apps}
 
 
 def test_outpost_uses_only_registered_single_app_providers(migration, application_urls):
@@ -64,7 +72,7 @@ def test_outpost_uses_only_registered_single_app_providers(migration, applicatio
 def test_dashboard_clients_and_agents_are_limited_to_their_own_apps(migration, application_urls):
     expected = {slug: ["human"] for slug in application_urls}
     expected["build-monitor"] = ["display", "human", "human-tv", "legacy"]
-    expected["searxng"] = ["agent", "agent-human", "human"]
+    expected["searxng"] = expected["crawl4ai"] = ["agent", "agent-human", "human"]
     assert migration["access"] == expected
 
 
@@ -87,6 +95,17 @@ def test_agent_credentials_only_work_for_search(client):
     assert_denied(access["anonymous"], (302,))
 
 
+def test_agent_credentials_reach_crawl_with_the_service_token_not_their_own(client):
+    access = client("crawl_access")
+    assert access["crawl"] == {"status": 200, "reached_backend": True}
+    assert access["authorization_at_backend"] == "Bearer e2e-crawl-token"
+    assert access["search"] == {"status": 200, "reached_backend": True}
+    assert_denied(access["build"], (302, 401, 403))
+    assert_denied(access["display"], (302, 401, 403))
+    assert_denied(access["anonymous"], (302,))
+    assert_denied(access["forged"], (302,))
+
+
 def test_unregistered_hosts_reject_all_credentials(dashboard_access):
     responses = dashboard_access["unregistered"]
     denied = (400, 401, 403, 404)
@@ -101,7 +120,9 @@ def test_dashboard_session_is_host_scoped(client):
     assert session["sessions"]
     for cookie in session["sessions"]:
         assert cookie == {"secure": True, "host_only": True, "path": "/"}
-    assert session["pages"] == dict.fromkeys(("/", "/dashboard-data"), {"status": 200, "reached_backend": True})
+    assert session["pages"] == {
+        path: {"status": 200, "reached_backend": True} for path in ("/", "/dashboard-data")
+    }
     assert session["other"] == 302
 
 
@@ -109,7 +130,11 @@ def test_human_login_and_sso(client):
     login = client("human_login")
     assert login["dashboard"] and login["other"] and login["search"]
     assert login["callback_errors"] == []
-    assert {"projectmonitor.example.test", "archivebox.example.test", "search.example.test"} <= set(login["domains"])
+    assert {
+        "projectmonitor.example.test",
+        "archivebox.example.test",
+        "search.example.test",
+    } <= set(login["domains"])
     assert login["secure"]
 
 
