@@ -1,0 +1,2 @@
+validate:
+  env: [CRAWL4AI_API_TOKEN]

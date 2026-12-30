@@ -64,6 +64,17 @@ entries:
             or ak_is_group_member(request.user, name="ai-agents")
         )
 
+  - model: authentik_policies_expression.expressionpolicy
+    id: crawl-access
+    identifiers:
+      name: "Homelab - Crawl access"
+    attrs:
+      expression: |
+        return (
+            ak_is_group_member(request.user, name="homelab-users")
+            or ak_is_group_member(request.user, name="ai-agents")
+        )
+
   - model: authentik_providers_proxy.proxyprovider
     id: archivebox-provider
     identifiers:
@@ -894,6 +905,50 @@ entries:
   - model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf searxng-app
+      order: 20
+    attrs:
+      group: !KeyOf dashboard-clients
+      enabled: true
+      negate: true
+      failure_result: false
+
+  - model: authentik_providers_proxy.proxyprovider
+    id: crawl4ai-provider
+    identifiers:
+      name: "Homelab - Crawl4AI"
+    attrs:
+      mode: forward_single
+      external_host: !Format ["https://crawl.%s", !Env BASE_DOMAIN]
+      cookie_domain: ""
+      access_token_validity: hours=24
+      skip_path_regex: ""
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    id: crawl4ai-app
+    identifiers:
+      slug: crawl4ai
+    attrs:
+      name: "Crawl4AI"
+      provider: !KeyOf crawl4ai-provider
+      meta_launch_url: !Format ["https://crawl.%s", !Env BASE_DOMAIN]
+      policy_engine_mode: all
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf crawl4ai-app
+      order: 10
+    attrs:
+      group: null
+      policy: !KeyOf crawl-access
+      enabled: true
+      negate: false
+      failure_result: false
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf crawl4ai-app
       order: 20
     attrs:
       group: !KeyOf dashboard-clients

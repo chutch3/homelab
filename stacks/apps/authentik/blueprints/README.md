@@ -1,7 +1,7 @@
 # Authentik forward auth
 
 The [blueprint](forward-auth-applications.yaml) grants TVs access to Build Monitor and
-agents access to SearXNG through the existing Proxy Outpost. People keep their usual login.
+agents access to SearXNG and Crawl4AI through the existing Proxy Outpost. People keep their usual login.
 
 [Run the checks](../tests/README.md) · [Add agents](#agent-access) · [Initial deployment](#deployment) · [Roll back](#rollback)
 
@@ -32,7 +32,7 @@ sequenceDiagram
 
 ## Access control
 
-| Group membership | Build Monitor | SearXNG | Other forward-auth apps |
+| Group membership | Build Monitor | SearXNG, Crawl4AI | Other forward-auth apps |
 | --- | --- | --- | --- |
 | `homelab-users` | Allow | Allow | Allow |
 | `dashboard-clients` | Allow | Deny | Deny |
@@ -51,9 +51,13 @@ On an existing single-app installation, back up the current bindings, apply the
 [blueprint](forward-auth-applications.yaml) using the copy script in step 4 below,
 and verify the table above. Leave the outpost assignment unchanged.
 
-Deploy the [SearXNG route](../../searxng/docker-compose.yml) before issuing credentials.
+Deploy the [SearXNG route](../../searxng/docker-compose.yml) and the
+[Crawl4AI route](../../crawl4ai/docker-compose.yml) before issuing credentials.
 Traefik checks access with Authentik first, then removes the caller's
-`Authorization` header before forwarding to SearXNG. Review LAN restrictions
+`Authorization` header before forwarding to SearXNG. For Crawl4AI it replaces the
+header with the service's own `CRAWL4AI_API_TOKEN`, because Crawl4AI refuses to
+serve without a token. Callers never hold that token, and presenting it directly
+does not help because Authentik rejects the request before the header is replaced. Review LAN restrictions
 and internal callers such as Open WebUI. Direct Docker connections bypass this route.
 
 1. Create one service account per harness in Authentik. Add it only to `ai-agents`.
@@ -61,9 +65,10 @@ and internal callers such as Open WebUI. Direct Docker connections bypass this r
    integration's secret store. Reapplying the blueprint preserves memberships.
 2. Exchange the account credentials at `/application/o/token/` using
    [client credentials](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/machine_to_machine/),
-   the SearXNG provider's client ID and scope `openid profile email ak_proxy`.
-3. Send the access token as a bearer token to `/search` with `format=json`.
-   Verify a search succeeds and a request to Build Monitor is denied.
+   the target provider's client ID (SearXNG or Crawl4AI) and scope
+   `openid profile email ak_proxy`. A token only works for the provider it was issued for.
+3. Send the access token as a bearer token: to `/search` with `format=json` on SearXNG,
+   or to `/md` on Crawl4AI. Verify the request succeeds and a request to Build Monitor is denied.
 
 ### Retire an agent
 

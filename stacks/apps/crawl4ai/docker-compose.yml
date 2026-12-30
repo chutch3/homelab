@@ -1,0 +1,64 @@
+x-homelab:
+    requires: [authentik, reverse-proxy]
+
+version: "3.9"
+
+services:
+    crawl4ai:
+        image: docker.io/unclecode/crawl4ai:${IMAGE_TAG:-0.9.7}
+        environment:
+            # crawl4ai 0.9.x has no way to disable auth: without a token it binds
+            # loopback only and refuses to serve. Authentik is the real gate, and
+            # the crawl4ai-token middleware below injects this same .env value
+            # after Authentik approves the request, so clients never hold it.
+            - CRAWL4AI_API_TOKEN=${CRAWL4AI_API_TOKEN}
+        healthcheck:
+            test: ["CMD-SHELL", "curl -fsS http://localhost:11235/health || exit 1"]
+            interval: 30s
+            timeout: 10s
+            retries: 3
+            start_period: 60s
+        volumes:
+            # Chromium needs ~1GB of /dev/shm. `shm_size` is ignored by
+            # `docker stack deploy`, so use a sized tmpfs instead.
+            - type: tmpfs
+              target: /dev/shm
+              tmpfs:
+                size: 1073741824 # 1GB
+        networks:
+            - traefik-public
+        deploy:
+            replicas: 1
+            resources:
+                limits:
+                    memory: 4G
+            placement:
+                constraints:
+                    # mini has no IPv6 egress, so the multi-GB cold image pull
+                    # stalls there.
+                    - node.hostname != mini
+            labels:
+                - "traefik.enable=true"
+                - "traefik.http.routers.crawl4ai.rule=Host(`crawl.${BASE_DOMAIN}`)"
+                - "traefik.http.routers.crawl4ai.entrypoints=websecure"
+                - "traefik.http.routers.crawl4ai.tls.certresolver=dns"
+                - "traefik.http.services.crawl4ai.loadbalancer.server.port=11235"
+                - "traefik.swarm.network=traefik-public"
+                # Order matters: authentik@swarm validates the caller (browser
+                # session, or a scraper-clients bearer/basic credential), then
+                # crawl4ai-token overwrites Authorization with the
+                # token above, discarding whatever the client sent. The value is
+                # visible in this label (and so in Traefik's dashboard); that is
+                # accepted for a LAN-only service gated by Authentik.
+                - "traefik.http.routers.crawl4ai.middlewares=authentik@swarm,crawl4ai-token"
+                - "traefik.http.middlewares.crawl4ai-token.headers.customrequestheaders.Authorization=Bearer ${CRAWL4AI_API_TOKEN}"
+
+                - "homepage.group=AI & Chat"
+                - "homepage.name=Crawl4AI"
+                - "homepage.icon=mdi-spider-web"
+                - "homepage.href=https://crawl.${BASE_DOMAIN}/playground"
+                - "homepage.description=Headless-browser page scraper (Markdown API)"
+
+networks:
+    traefik-public:
+        external: true
