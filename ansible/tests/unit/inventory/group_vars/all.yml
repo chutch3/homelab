@@ -58,6 +58,7 @@ swarm_env_vars:
   SMTP2GO_PASSWORD: "test-password"
   ACTUAL_PASSWORD: "test-password"
   ACTUAL_BUDGET_SYNC_ID: "test-sync-id"
+  CRAWL4AI_API_TOKEN: "test-token"
   BEHOLDER_POSTAL_API_KEY: "test-key"
   BEHOLDER_ALERT_TO: "test@example.dev"
   BEHOLDER_CHECKING_ACCOUNT: "Test Checking"
