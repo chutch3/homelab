@@ -44,29 +44,19 @@ def main() -> int:
         return report(results)
     bearer = {"Authorization": f"Bearer {token}"}
 
-    status, body = request(
-        f"{crawl}/md", bearer, {"url": "https://example.com", "f": "fit"}
-    )
-    results.append(
-        ("authorized /md", status == 200, f"HTTP {status}, {len(body)} bytes")
-    )
-    results.append(
-        ("markdown returned", "example" in body.lower(), body[:80].replace("\n", " "))
-    )
+    status, body = request(f"{crawl}/md", bearer, {"url": "https://example.com", "f": "fit"})
+    results.append(("authorized /md", status == 200, f"HTTP {status}, {len(body)} bytes"))
+    results.append(("markdown returned", "example" in body.lower(), body[:80].replace("\n", " ")))
 
     status, _ = request(f"{crawl}/md", None, {"url": "https://example.com"})
-    results.append(
-        ("anonymous is redirected to login", status == 302, f"HTTP {status}")
-    )
+    results.append(("anonymous is redirected to login", status == 302, f"HTTP {status}"))
 
     status, _ = request(
         f"{crawl}/md",
         {"Authorization": "Bearer invalid"},
         {"url": "https://example.com"},
     )
-    results.append(
-        ("invalid token is rejected", status in (302, 401, 403), f"HTTP {status}")
-    )
+    results.append(("invalid token is rejected", status in (302, 401, 403), f"HTTP {status}"))
 
     status, _ = request(f"https://projectmonitor.{domain}/", bearer)
     results.append(
@@ -78,9 +68,7 @@ def main() -> int:
     )
     if len(sys.argv) > 2 and sys.argv[1] == "--query":
         results.extend(
-            search_and_crawl(
-                domain, require("SEARCH_CLIENT_ID"), bearer, credentials, sys.argv[2]
-            )
+            search_and_crawl(domain, require("SEARCH_CLIENT_ID"), bearer, credentials, sys.argv[2])
         )
     return report(results)
 
@@ -107,9 +95,7 @@ def search_and_crawl(
     Returns:
         Check results to append to the report.
     """
-    search_token = exchange_token(
-        f"https://auth.{domain}", search_client_id, credentials
-    )
+    search_token = exchange_token(f"https://auth.{domain}", search_client_id, credentials)
     if search_token is None:
         return [("search token exchange", False, "no token")]
     search = f"https://search.{domain}/search?" + urllib.parse.urlencode(
@@ -117,17 +103,13 @@ def search_and_crawl(
     )
     status, body = request(search, {"Authorization": f"Bearer {search_token}"})
     hits = json.loads(body).get("results", []) if status == 200 else []
-    results = [
-        ("search through SearXNG", bool(hits), f"HTTP {status}, {len(hits)} results")
-    ]
+    results = [("search through SearXNG", bool(hits), f"HTTP {status}, {len(hits)} results")]
     for hit in hits[:3]:
         emit(f"      hit: {hit.get('title', '')[:70]} <{hit.get('url', '')}>")
     if not hits:
         return results
     target = hits[0]["url"]
-    status, body = request(
-        f"https://crawl.{domain}/md", crawl_bearer, {"url": target, "f": "fit"}
-    )
+    status, body = request(f"https://crawl.{domain}/md", crawl_bearer, {"url": target, "f": "fit"})
     markdown = json.loads(body).get("markdown", "") if status == 200 else ""
     results.append(
         (
@@ -155,9 +137,7 @@ def require(name: str) -> str:
     return value
 
 
-def exchange_token(
-    auth: str, client_id: str, credentials: dict[str, str]
-) -> str | None:
+def exchange_token(auth: str, client_id: str, credentials: dict[str, str]) -> str | None:
     """Exchanges service-account credentials for an access token.
 
     Args:

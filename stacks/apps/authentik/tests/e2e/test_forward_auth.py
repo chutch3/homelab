@@ -99,7 +99,7 @@ def test_agent_credentials_reach_crawl_with_the_service_token_not_their_own(clie
     access = client("crawl_access")
     assert access["crawl"] == {"status": 200, "reached_backend": True}
     assert access["authorization_at_backend"] == "Bearer e2e-crawl-token"
-    assert access["search"] == {"status": 200, "reached_backend": True}
+    assert_denied(access["search"], (302, 401, 403))
     assert_denied(access["build"], (302, 401, 403))
     assert_denied(access["display"], (302, 401, 403))
     assert_denied(access["anonymous"], (302,))
