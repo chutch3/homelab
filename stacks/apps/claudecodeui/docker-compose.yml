@@ -22,6 +22,7 @@ services:
       - VITE_IS_PLATFORM=true
       - WORKSPACES_ROOT=/home/coder/workspace
       - OPENROUTER_KEY=${OPENROUTER_KEY}
+      - OPENROUTER_API_KEY=${OPENROUTER_KEY}
     command: ["cloudcli", "start"]
     working_dir: /home/coder
     volumes:
@@ -30,6 +31,8 @@ services:
       - codex_config:/home/coder/.codex
       - gemini_config:/home/coder/.config/gemini
       - cloudcli_config:/home/coder/.cloudcli
+      - opencode_config:/home/coder/.config/opencode
+      - opencode_data:/home/coder/.local/share/opencode
       - shared_ssh:/home/coder/.ssh
     networks:
       - traefik-public
@@ -50,7 +53,7 @@ services:
         - "homepage.name=CloudCLI"
         - "homepage.icon=terminal.png"
         - "homepage.href=https://ai.${BASE_DOMAIN}/"
-        - "homepage.description=AI Agents (Claude/Codex/Gemini)"
+        - "homepage.description=AI Agents (Claude/Codex/Gemini/OpenCode)"
       restart_policy:
         condition: any
         delay: 5s
@@ -90,6 +93,18 @@ volumes:
       type: "none"
       o: "bind"
       device: "/mnt/iscsi/app-data/dev-env/ai-configs/cloudcli"
+  opencode_config:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "/mnt/iscsi/app-data/dev-env/ai-configs/opencode/config"
+  opencode_data:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "/mnt/iscsi/app-data/dev-env/ai-configs/opencode/data"
   shared_ssh:
     driver: local
     driver_opts:
