@@ -22,6 +22,7 @@ ARG CLOUDCLI_VERSION=1.37.15
 ARG TYPESCRIPT_VERSION=latest
 ARG TASK_MASTER_VERSION=latest
 ARG CODEX_VERSION=latest
+ARG OPENCODE_VERSION=latest
 
 FROM ubuntu:24.04
 
@@ -237,12 +238,13 @@ RUN npm install -g \
         "task-master-ai@${TASK_MASTER_VERSION}" \
         "@openai/codex@${CODEX_VERSION}"
 
-# Claude needs its optional platform package and postinstall script. Install it
-# separately after other tools, then verify all agent launchers as coder.
+# Claude and OpenCode need their optional platform packages and postinstall scripts.
 ARG CLAUDE_CODE_VERSION
+ARG OPENCODE_VERSION
 RUN npm install -g --include=optional --foreground-scripts \
-        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && \
-    claude --version && codex --version && cloudcli --version
+        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        "opencode-ai@${OPENCODE_VERSION}" && \
+    claude --version && codex --version && cloudcli --version && opencode --version
 
 # Shared startup initialization for both consuming applications.
 COPY --chmod=0755 devbox-entrypoint.sh /usr/local/bin/devbox-entrypoint.sh
@@ -257,7 +259,7 @@ RUN echo 'export PATH="$HOME/.local/share/fnm/aliases/default/bin:$HOME/.local/s
     echo '[ -f /usr/share/doc/fzf/examples/key-bindings.bash ] && source /usr/share/doc/fzf/examples/key-bindings.bash'                         >> ~/.bashrc
 
 # Pre-create volume mount points with correct ownership
-RUN mkdir -p ~/.claude ~/.config/gemini ~/.cloudcli ~/.ssh ~/.local/share/code-server
+RUN mkdir -p ~/.claude ~/.config/gemini ~/.config/opencode ~/.local/share/opencode ~/.cloudcli ~/.ssh ~/.local/share/code-server
 
 ENV PORT=3001
 ENV VITE_IS_PLATFORM=true
