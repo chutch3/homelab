@@ -238,9 +238,7 @@ RUN npm install -g \
         "task-master-ai@${TASK_MASTER_VERSION}" \
         "@openai/codex@${CODEX_VERSION}"
 
-# Claude and OpenCode need their optional platform packages and postinstall
-# scripts. Install them separately after other tools, then verify all agent
-# launchers as coder.
+# Claude and OpenCode need their optional platform packages and postinstall scripts.
 ARG CLAUDE_CODE_VERSION
 ARG OPENCODE_VERSION
 RUN npm install -g --include=optional --foreground-scripts \
