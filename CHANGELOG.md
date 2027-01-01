@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v3.39.1 (2027-01-01)
+
+### Bug Fixes
+
+- **claudecodeui**: Install the opencode cli and persist its state
+  ([`4b42fe8`](https://github.com/chutch3/homelab/commit/4b42fe87dcd8dd52ba7a69166bd5870b7bc8071c))
+
+### Chores
+
+- Bump the claudecodeui and code-server devbox images to 3.39.0
+  ([`67e3fec`](https://github.com/chutch3/homelab/commit/67e3fecb44c8348b5d90fc081402df51be4a8372))
+
+
 ## v3.39.0 (2026-12-28)
 
 ### Bug Fixes
